@@ -8,12 +8,12 @@ MyTrello Daily Progress Sync
 - Matches new tasks → adds cards to "Next-up"
 - Saves snapshot + generates progress report
 """
-import json, os, sys, re, urllib.request
+import json, os, sys, re, urllib.request, random, string
 from datetime import datetime, timedelta
 
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, SCRIPT_DIR)
-from tracker import save_snapshot, load_snapshots, diff_snapshots, diff_to_text, board_to_text
+from tracker import save_snapshot, load_snapshots, diff_snapshots, diff_to_text, board_to_text, get_latest_snapshot
 
 MEMORY_DIR = os.path.expanduser("~/.openclaw/workspace/memory")
 SNAPSHOT_DIR = os.path.join(SCRIPT_DIR, 'snapshots')
@@ -61,32 +61,41 @@ def get_today_log():
     today = datetime.now().strftime('%Y-%m-%d')
     log_path = os.path.join(MEMORY_DIR, f"{today}.md")
     if os.path.exists(log_path):
-        with open(log_path, 'r') as f:
+        with open(log_path, 'r', encoding='utf-8') as f:
             return f.read()
     return ""
 
 def get_recent_logs(days=1):
+    """Read memory logs for the last `days` days (today, yesterday, ...)."""
     logs = []
     today = datetime.now()
     for i in range(days):
-        d = today.strftime('%Y-%m-%d')
+        d = (today - timedelta(days=i)).strftime('%Y-%m-%d')
         log_path = os.path.join(MEMORY_DIR, f"{d}.md")
         if os.path.exists(log_path):
-            with open(log_path, 'r') as f:
+            with open(log_path, 'r', encoding='utf-8') as f:
                 logs.append(f"--- {d} ---\n" + f.read())
     return '\n'.join(logs)
 
-# ===== Board Access =====
+# ===== Board Access (reuse tracker for single source of truth) =====
 def get_board():
-    from tracker import get_latest_snapshot
     snap = get_latest_snapshot()
     if snap:
         return snap['board']
     latest_path = os.path.join(SNAPSHOT_DIR, 'latest.json')
     if os.path.exists(latest_path):
-        with open(latest_path, 'r') as f:
-            return json.load(f)['board']
+        try:
+            with open(latest_path, 'r', encoding='utf-8') as f:
+                return json.load(f)['board']
+        except (json.JSONDecodeError, KeyError):
+            return None
     return None
+
+def _atomic_write(path, data_str):
+    tmp_path = path + '.tmp'
+    with open(tmp_path, 'w', encoding='utf-8') as f:
+        f.write(data_str)
+    os.replace(tmp_path, path)
 
 def save_board(board):
     latest_path = os.path.join(SNAPSHOT_DIR, 'latest.json')
@@ -96,11 +105,21 @@ def save_board(board):
         'source_file': 'daily_cron',
         'board': board
     }
-    with open(latest_path, 'w') as f:
-        json.dump(snapshot, f, indent=2, ensure_ascii=False)
+    _atomic_write(latest_path, json.dumps(snapshot, indent=2, ensure_ascii=False))
+
+def _new_id(prefix):
+    """Generate a unique card id with timestamp + random suffix."""
+    suffix = ''.join(random.choices(string.ascii_lowercase + string.digits, k=6))
+    return f'{prefix}_{int(datetime.now().timestamp())}_{suffix}'
+
+def _sanitize_for_html(s):
+    if not s:
+        return ''
+    return (str(s).replace('&', '&amp;').replace('<', '&lt;')
+            .replace('>', '&gt;').replace('"', '&quot;').replace("'", '&#39;'))
 
 def push_to_browser(board, message=''):
-    payload = json.dumps({'type': 'full_board', 'board': board, 'message': message}).encode()
+    payload = json.dumps({'type': 'full_board', 'board': board, 'message': _sanitize_for_html(message)}).encode()
     try:
         req = urllib.request.Request(
             'http://localhost:8899/api/push', data=payload,
@@ -120,7 +139,11 @@ def find_card_by_keyword(board, keyword):
     return None
 
 def find_list(board, name):
+    """Find a list by name. Exact (case-insensitive) match preferred; falls back to substring."""
     n = name.lower()
+    for lst in board['lists']:
+        if lst['name'].lower() == n:
+            return lst
     for lst in board['lists']:
         if n in lst['name'].lower():
             return lst
@@ -281,12 +304,16 @@ def main():
     if not done_list:
         print("   ⚠️  No 'Done' list found on board.")
     else:
+        done_name = done_list['name']
         for keyword in all_completed:
             found = find_card_by_keyword(board, keyword)
             if found:
                 lst, card = found
-                if lst['name'] != done_list['name']:
-                    lst['cards'] = [c for c in lst['cards'] if c['id'] != card['id']]
+                if lst['name'] != done_name:
+                    cid = card.get('id')
+                    ctitle = card['title']
+                    lst['cards'] = [c for c in lst['cards']
+                                    if not (c.get('id') == cid or (cid is None and c['title'] == ctitle))]
                     done_list['cards'].append(card)
                     moved_cards.append({'title': card['title'], 'from': lst['name']})
                     print(f"   ✅ Moved: {card['title']} ({lst['name']} → Done)")
@@ -298,7 +325,7 @@ def main():
         for keyword in all_new:
             if not find_card_by_keyword(board, keyword):
                 card = {
-                    'id': f'card_daily_{int(datetime.now().timestamp())}_{abs(hash(keyword)) % 10000}',
+                    'id': _new_id('card_daily'),
                     'title': keyword[:100],
                     'labels': [],
                     'attachments': 0, 'cover_url': None, 'url': None
@@ -326,7 +353,7 @@ def main():
     
     # Save report
     report_path = os.path.join(SNAPSHOT_DIR, f"daily_{datetime.now().strftime('%Y-%m-%d')}.txt")
-    with open(report_path, 'w') as f:
+    with open(report_path, 'w', encoding='utf-8') as f:
         f.write(report)
     
     return report

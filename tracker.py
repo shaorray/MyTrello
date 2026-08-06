@@ -89,6 +89,13 @@ def extract_board(html_content):
     }
 
 # ===== Snapshot Management =====
+def _atomic_write(path, data_str):
+    """Write data to path atomically: temp file + os.replace."""
+    tmp_path = path + '.tmp'
+    with open(tmp_path, 'w', encoding='utf-8') as f:
+        f.write(data_str)
+    os.replace(tmp_path, path)
+
 def save_snapshot(board, source_file=None):
     """Save a board state as a timestamped snapshot."""
     ts = datetime.now().strftime('%Y-%m-%d_%H%M%S')
@@ -100,27 +107,35 @@ def save_snapshot(board, source_file=None):
         'board': board
     }
     
+    # Avoid same-second filename collisions by appending a counter suffix if needed.
     filepath = os.path.join(SNAPSHOT_DIR, f'snapshot_{ts}.json')
-    with open(filepath, 'w', encoding='utf-8') as f:
-        json.dump(snapshot, f, indent=2, ensure_ascii=False)
+    if os.path.exists(filepath):
+        i = 1
+        while os.path.exists(os.path.join(SNAPSHOT_DIR, f'snapshot_{ts}_{i}.json')):
+            i += 1
+        filepath = os.path.join(SNAPSHOT_DIR, f'snapshot_{ts}_{i}.json')
     
-    # Also update the "latest" pointer
+    _atomic_write(filepath, json.dumps(snapshot, indent=2, ensure_ascii=False))
+    
+    # Also update the "latest" pointer (atomic)
     latest_path = os.path.join(SNAPSHOT_DIR, 'latest.json')
-    with open(latest_path, 'w', encoding='utf-8') as f:
-        json.dump(snapshot, f, indent=2, ensure_ascii=False)
+    _atomic_write(latest_path, json.dumps(snapshot, indent=2, ensure_ascii=False))
     
     return filepath, snapshot
 
 def load_snapshots():
-    """Load all snapshots sorted by timestamp."""
+    """Load all snapshots sorted by timestamp. Skips corrupt files."""
     files = sorted([
         f for f in os.listdir(SNAPSHOT_DIR)
         if f.startswith('snapshot_') and f.endswith('.json')
     ])
     snapshots = []
     for f in files:
-        with open(os.path.join(SNAPSHOT_DIR, f), 'r', encoding='utf-8') as fh:
-            snapshots.append(json.load(fh))
+        try:
+            with open(os.path.join(SNAPSHOT_DIR, f), 'r', encoding='utf-8') as fh:
+                snapshots.append(json.load(fh))
+        except (json.JSONDecodeError, OSError) as e:
+            print(f"   ⚠️  Skipping corrupt snapshot {f}: {e}", file=sys.stderr)
     return snapshots
 
 def get_latest_snapshot():

@@ -778,8 +778,11 @@ function autoSyncToServer() {
           desc: c.desc || '',
           labels: (c.labels || []).map(id => {
             const lbl = LABELS.find(x => x.id === id);
-            return { color: lbl ? lbl.color : id, title: lbl ? lbl.name : id };
+            return { color: lbl ? lbl.id : id, title: lbl ? lbl.name : id };
           }),
+          due: c.due || '',
+          priority: c.priority || '',
+          checklists: c.checklists || [],
           attachments: 0,
           cover_url: null,
           url: null
@@ -876,7 +879,7 @@ function load() {
 }
 
 // ===== Utils =====
-function uid(prefix) { return prefix + '_' + Date.now() + '_' + Math.random().toString(36).substr(2,6); }
+function uid(prefix) { return prefix + '_' + Date.now() + '_' + Math.random().toString(36).slice(2,8); }
 
 function escapeHtml(s) {
   const d = document.createElement('div');
@@ -970,10 +973,14 @@ function syncSnapshot() {
       cards: l.cards.map(c => ({
         id: c.id,
         title: c.title,
+        desc: c.desc || '',
         labels: (c.labels || []).map(lid => {
           const label = LABELS.find(lb => lb.id === lid);
           return label ? { color: label.id, title: label.name } : { color: lid, title: lid };
         }),
+        due: c.due || '',
+        priority: c.priority || '',
+        checklists: c.checklists || [],
         attachments: 0,
         cover_url: null,
         url: null
@@ -1035,7 +1042,7 @@ function showSyncResult(message) {
         </div>
         <div class="modal-body">
           <div class="modal-main">
-            <pre style="white-space:pre-wrap; font-family:inherit; font-size:13px; line-height:1.6; color:var(--text);">${message}</pre>
+            <pre style="white-space:pre-wrap; font-family:inherit; font-size:13px; line-height:1.6; color:var(--text);">${escapeHtml(message)}</pre>
           </div>
         </div>
       </div>
@@ -1162,23 +1169,54 @@ function initialPull() {
     })
     .catch(() => { _autoSyncReady = true; }); // Enable even on error
 }
-initialPull();
-startPolling();
+
+function _sanitizeId(s) {
+  // Strip characters that could break out of inline onclick="fn('...')" contexts.
+  return String(s).replace(/[<>"'`\\]/g, '');
+}
 
 function importData(event) {
   const file = event.target.files[0];
   if (!file) return;
+  // Reject oversized files to avoid hanging the tab.
+  if (file.size > 10 * 1024 * 1024) {
+    alert('File too large (max 10 MB).');
+    event.target.value = '';
+    return;
+  }
   const reader = new FileReader();
   reader.onload = (e) => {
     try {
       const imported = JSON.parse(e.target.result);
-      if (imported.boards) {
+      if (imported && imported.boards && typeof imported.boards === 'object') {
+        // Sanitize all ids so imported data can't break inline onclick handlers.
+        const cleanBoard = (b) => {
+          if (!b || typeof b !== 'object') return b;
+          if (b.id) b.id = _sanitizeId(b.id);
+          if (Array.isArray(b.lists)) b.lists.forEach(l => {
+            if (l.id) l.id = _sanitizeId(l.id);
+            if (Array.isArray(l.cards)) l.cards.forEach(c => {
+              if (c.id) c.id = _sanitizeId(c.id);
+            });
+          });
+          return b;
+        };
+        Object.keys(imported.boards).forEach(k => {
+          imported.boards[_sanitizeId(k)] = cleanBoard(imported.boards[k]);
+        });
+        if (imported.currentBoardId) imported.currentBoardId = _sanitizeId(imported.currentBoardId);
+        if (Array.isArray(imported.archived)) imported.archived.forEach(a => {
+          if (a && a.card && a.card.id) a.card.id = _sanitizeId(a.card.id);
+          if (a) { a.boardId = _sanitizeId(a.boardId); a.listId = _sanitizeId(a.listId); }
+        });
         state = imported;
         if (!state.archived) state.archived = [];
         const firstBoard = Object.keys(state.boards)[0];
         if (firstBoard) state.currentBoardId = firstBoard;
         save();
         render();
+      } else {
+        alert('Invalid board file: missing "boards".');
       }
     } catch(err) {
       alert('Invalid JSON file');
@@ -1313,7 +1351,11 @@ function render() {
       // Badges
       let badgesHtml = '';
       if (card.due) {
-        const dueDate = new Date(card.due);
+        // Parse YYYY-MM-DD as local midnight (not UTC) to avoid tz off-by-one.
+        const parts = String(card.due).split('-');
+        const dueDate = (parts.length === 3)
+          ? new Date(+parts[0], +parts[1] - 1, +parts[2])
+          : new Date(card.due);
         const now = new Date();
         now.setHours(0,0,0,0);
         const diff = (dueDate - now) / (1000*60*60*24);
@@ -1651,7 +1693,10 @@ function openCardModal(listId, cardId) {
   // Badges at top
   let badgesHtml = '';
   if (card.due) {
-    const dueDate = new Date(card.due);
+    const parts = String(card.due).split('-');
+    const dueDate = (parts.length === 3)
+      ? new Date(+parts[0], +parts[1] - 1, +parts[2])
+      : new Date(card.due);
     const now = new Date();
     now.setHours(0,0,0,0);
     const diff = (dueDate - now) / (1000*60*60*24);
@@ -2029,6 +2074,8 @@ document.addEventListener('keydown', (e) => {
 // ===== Init =====
 load();
 render();
+initialPull();
+startPolling();
 </script>
 </body>
 </html>

@@ -17,7 +17,7 @@ Tools:
   get_history         — List all snapshots
   get_progress_report — Full progress report
 """
-import json, os, sys, urllib.request
+import json, os, sys, urllib.request, random, string
 from datetime import datetime
 
 from mcp.server.fastmcp import FastMCP
@@ -35,14 +35,18 @@ SERVER_URL = 'http://localhost:8899'
 mcp = FastMCP("mytrello")
 
 # ===== Helpers =====
-def get_board():
+def _load_board():
+    """Read the latest board state from disk (latest.json or latest snapshot)."""
     snap = get_latest_snapshot()
     if snap:
         return snap['board']
     latest_path = os.path.join(SNAPSHOT_DIR, 'latest.json')
     if os.path.exists(latest_path):
-        with open(latest_path, 'r') as f:
-            return json.load(f)['board']
+        try:
+            with open(latest_path, 'r', encoding='utf-8') as f:
+                return json.load(f)['board']
+        except (json.JSONDecodeError, KeyError):
+            return None
     return None
 
 def save_board(board):
@@ -53,11 +57,31 @@ def save_board(board):
         'source_file': 'mcp_write',
         'board': board
     }
-    with open(latest_path, 'w') as f:
+    # Atomic write: temp file + os.replace
+    tmp_path = latest_path + '.tmp'
+    with open(tmp_path, 'w', encoding='utf-8') as f:
         json.dump(snapshot, f, indent=2, ensure_ascii=False)
+    os.replace(tmp_path, latest_path)
+    # Also persist a timestamped snapshot so MCP writes appear in history/diffs.
+    try:
+        save_snapshot(board, source_file='mcp_write')
+    except Exception:
+        pass  # snapshot is best-effort; latest.json is the primary store
+
+def _new_id(prefix):
+    """Generate a unique card id with timestamp + random suffix."""
+    suffix = ''.join(random.choices(string.ascii_lowercase + string.digits, k=6))
+    return f'{prefix}_{int(datetime.now().timestamp())}_{suffix}'
+
+def _sanitize_for_html(s):
+    """Escape a string so it's safe to interpolate into browser innerHTML."""
+    if not s:
+        return ''
+    return (str(s).replace('&', '&amp;').replace('<', '&lt;')
+            .replace('>', '&gt;').replace('"', '&quot;').replace("'", '&#39;'))
 
 def push_to_browser(board, message=''):
-    payload = json.dumps({'type': 'full_board', 'board': board, 'message': message}).encode()
+    payload = json.dumps({'type': 'full_board', 'board': board, 'message': _sanitize_for_html(message)}).encode()
     try:
         req = urllib.request.Request(
             f'{SERVER_URL}/api/push', data=payload,
@@ -72,7 +96,7 @@ def push_card_update(list_name, card_title, fields, message=''):
     """Push a targeted card update — only modifies specified fields, preserves everything else."""
     payload = json.dumps({
         'type': 'card_update',
-        'message': message,
+        'message': _sanitize_for_html(message),
         'board': {
             'lists': [{
                 'name': list_name,
@@ -94,7 +118,14 @@ def push_card_update(list_name, card_title, fields, message=''):
         return {'status': 'error', 'message': str(e)}
 
 def find_card(board, title):
+    """Find a card by title. Exact (case-insensitive) match preferred; falls back to substring."""
     t = title.lower()
+    # First pass: exact match
+    for lst in board['lists']:
+        for card in lst['cards']:
+            if card['title'].lower() == t:
+                return lst, card
+    # Second pass: substring match (fuzzy)
     for lst in board['lists']:
         for card in lst['cards']:
             if t in card['title'].lower():
@@ -102,7 +133,11 @@ def find_card(board, title):
     return None
 
 def find_list(board, name):
+    """Find a list by name. Exact (case-insensitive) match preferred; falls back to substring."""
     n = name.lower()
+    for lst in board['lists']:
+        if lst['name'].lower() == n:
+            return lst
     for lst in board['lists']:
         if n in lst['name'].lower():
             return lst
@@ -116,7 +151,7 @@ def recount(board):
 @mcp.tool()
 def get_board() -> str:
     """Get the current Trello board state — all lists, cards, labels. Use to understand project progress."""
-    board = get_board()
+    board = _load_board()
     if not board:
         return "No board data available. Ask the user to open MyTrello and click 📸 Snapshot."
     return board_to_text(board)
@@ -130,14 +165,14 @@ def add_card(list: str, title: str, label: str = "") -> str:
         title: Card title
         label: Optional label color: red, orange, yellow, green, blue, purple, pink, sky, black
     """
-    board = get_board()
+    board = _load_board()
     if not board:
         return "❌ No board data. Ask user to snapshot first."
     lst = find_list(board, list)
     if not lst:
         return f"❌ List '{list}' not found. Available: {[l['name'] for l in board['lists']]}"
     card = {
-        'id': f'card_mcp_{int(datetime.now().timestamp())}',
+        'id': _new_id('card_mcp'),
         'title': title,
         'labels': [{'color': label, 'title': label}] if label else [],
         'attachments': 0, 'cover_url': None, 'url': None
@@ -156,7 +191,7 @@ def move_card(title: str, to: str) -> str:
         title: Card title to find (fuzzy match)
         to: Target list name (fuzzy match)
     """
-    board = get_board()
+    board = _load_board()
     if not board:
         return "❌ No board data."
     found = find_card(board, title)
@@ -166,7 +201,10 @@ def move_card(title: str, to: str) -> str:
     target = find_list(board, to)
     if not target:
         return f"❌ List '{to}' not found."
-    old_list['cards'] = [c for c in old_list['cards'] if c['id'] != card['id']]
+    cid = card.get('id')
+    ctitle = card['title']
+    old_list['cards'] = [c for c in old_list['cards']
+                         if not (c.get('id') == cid or (cid is None and c['title'] == ctitle))]
     target['cards'].append(card)
     save_board(board)
     push_to_browser(board, f'AI moved "{card["title"]}" from {old_list["name"]} to {target["name"]}')
@@ -180,7 +218,7 @@ def rename_card(old_title: str, new_title: str) -> str:
         old_title: Current title (fuzzy match)
         new_title: New title
     """
-    board = get_board()
+    board = _load_board()
     if not board:
         return "❌ No board data."
     found = find_card(board, old_title)
@@ -199,14 +237,17 @@ def delete_card(title: str) -> str:
     Args:
         title: Card title to delete (fuzzy match)
     """
-    board = get_board()
+    board = _load_board()
     if not board:
         return "❌ No board data."
     found = find_card(board, title)
     if not found:
         return f"❌ Card '{title}' not found."
     lst, card = found
-    lst['cards'] = [c for c in lst['cards'] if c['id'] != card['id']]
+    cid = card.get('id')
+    ctitle = card['title']
+    lst['cards'] = [c for c in lst['cards']
+                   if not (c.get('id') == cid or (cid is None and c['title'] == ctitle))]
     recount(board)
     save_board(board)
     push_to_browser(board, f'AI deleted card "{card["title"]}"')
@@ -219,7 +260,7 @@ def add_list(name: str) -> str:
     Args:
         name: List name
     """
-    board = get_board()
+    board = _load_board()
     if not board:
         return "❌ No board data."
     if find_list(board, name):
@@ -238,7 +279,7 @@ def rename_list(old_name: str, new_name: str) -> str:
         old_name: Current name (fuzzy match)
         new_name: New name
     """
-    board = get_board()
+    board = _load_board()
     if not board:
         return "❌ No board data."
     lst = find_list(board, old_name)
@@ -256,7 +297,7 @@ def search_cards(query: str) -> str:
     Args:
         query: Search query (matches card titles, case-insensitive)
     """
-    board = get_board()
+    board = _load_board()
     if not board:
         return "❌ No board data."
     q = query.lower()
@@ -273,7 +314,7 @@ def search_cards(query: str) -> str:
 @mcp.tool()
 def snapshot() -> str:
     """Save a snapshot of the current board state for progress tracking."""
-    board = get_board()
+    board = _load_board()
     if not board:
         return "❌ No board data."
     filepath, snap = save_snapshot(board, source_file='mcp_tool')
@@ -319,7 +360,7 @@ def sprint_planning(goal: str = "", sprint_name: str = "Current Sprint") -> str:
         goal: Sprint goal (one sentence describing what to achieve this sprint)
         sprint_name: Sprint list name (default: 'Current Sprint')
     """
-    board = get_board()
+    board = _load_board()
     if not board:
         return "❌ No board data."
     
@@ -380,7 +421,7 @@ def daily_scrum() -> str:
     Reviews what's In Progress and in Current Sprint, identifies blocked cards (On Hold),
     and suggests what to focus on today.
     """
-    board = get_board()
+    board = _load_board()
     if not board:
         return "❌ No board data."
     
@@ -451,7 +492,7 @@ def sprint_review() -> str:
     Reviews what was completed this sprint (cards in Done), compares against sprint baseline,
     and shows what didn't get done. Uses snapshots to measure sprint progress.
     """
-    board = get_board()
+    board = _load_board()
     if not board:
         return "❌ No board data."
     
@@ -527,7 +568,7 @@ def sprint_retrospective() -> str:
     Reviews what went well, what didn't, and what to improve next sprint.
     Uses board history and diffs to identify patterns. Writes action items to 'Room for Improvement'.
     """
-    board = get_board()
+    board = _load_board()
     if not board:
         return "❌ No board data."
     
@@ -591,7 +632,7 @@ def sprint_retrospective() -> str:
         # Add to Room for Improvement list
         if improvements:
             improvements['cards'].append({
-                'id': f'card_retro_{int(datetime.now().timestamp())}_{abs(hash(item)) % 10000}',
+                'id': _new_id('card_retro'),
                 'title': item,
                 'labels': [],
                 'attachments': 0, 'cover_url': None, 'url': None
