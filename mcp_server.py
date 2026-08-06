@@ -552,6 +552,98 @@ def search_cards(query: str) -> str:
     return f"Found {len(results)} card(s) matching '{query}':\n" + '\n'.join(results)
 
 @mcp.tool()
+def query_cards(list: str = "", label: str = "", due_before: str = "",
+                due_after: str = "", priority: str = "", author: str = "",
+                overdue: bool = False) -> str:
+    """Query cards with filters. Returns a compact, scoped view instead of the full board.
+
+    All filters are optional — combine any subset. Examples:
+    - query_cards(overdue=True)  — all overdue cards
+    - query_cards(list="Done", author="mcp")  — cards I added to Done
+    - query_cards(priority="high", due_before="2026-12-31")  — high-priority due soon
+
+    Args:
+        list: Only cards in this list (exact or fuzzy match)
+        label: Only cards with this label color (red/orange/yellow/green/blue/purple/pink/sky/black)
+        due_before: Only cards due on or before this date (YYYY-MM-DD)
+        due_after: Only cards due on or after this date (YYYY-MM-DD)
+        priority: Only cards with this priority (low/medium/high/critical)
+        author: Only cards authored by this agent (e.g. 'mcp', 'daily_sync', 'human')
+        overdue: If True, only cards past their due date
+    """
+    board = _load_board()
+    if not board:
+        return "❌ No board data."
+    from datetime import datetime as _dt
+    results = []
+    # Scope to one list if requested
+    target_lists = board['lists']
+    if list:
+        lst = find_list(board, list)
+        if not lst:
+            return f"❌ List '{list}' not found. Available: {[l['name'] for l in board['lists']]}"
+        target_lists = [lst]
+    now_date = _dt.now().date()
+    for lst in target_lists:
+        for card in lst['cards']:
+            # Label filter
+            if label:
+                card_labels = [l.get('color', '') for l in (card.get('labels') or [])]
+                if label.lower() not in [c.lower() for c in card_labels]:
+                    continue
+            # Priority filter
+            if priority and (card.get('priority') or '').lower() != priority.lower():
+                continue
+            # Author filter
+            if author and (card.get('author') or '') != author:
+                continue
+            # Due date filters
+            due = card.get('due') or ''
+            if due_before and due and due > due_before:
+                continue
+            if due_after and due and due < due_after:
+                continue
+            if overdue:
+                if not due:
+                    continue
+                try:
+                    d = _dt.strptime(due[:10], '%Y-%m-%d').date()
+                    if d >= now_date:
+                        continue
+                except ValueError:
+                    continue
+            # Build compact line
+            parts = [f"[{lst['name']}]", card['title']]
+            extras = []
+            if card.get('labels'):
+                extras.append('labels=' + ','.join(l.get('title', l.get('color', '')) for l in card['labels']))
+            if due:
+                extras.append(f'due={due}')
+            if card.get('priority'):
+                extras.append(f'priority={card["priority"]}')
+            if card.get('author'):
+                extras.append(f'by={card["author"]}')
+            done = sum(1 for cl in (card.get('checklists') or []) for i in (cl.get('items') or []) if i.get('done'))
+            total = sum(1 for cl in (card.get('checklists') or []) for _ in (cl.get('items') or []))
+            if total:
+                extras.append(f'checklist={done}/{total}')
+            if extras:
+                parts.append('(' + ', '.join(extras) + ')')
+            results.append('  ' + ' '.join(parts))
+    if not results:
+        return "No cards match the given filters."
+    header = f"📋 {len(results)} card(s) match:"
+    return header + '\n' + '\n'.join(results)
+
+@mcp.tool()
+def get_my_cards() -> str:
+    """Show all cards I (this AI agent) created or own. Shortcut for query_cards(author=current_agent)."""
+    board = _load_board()
+    if not board:
+        return "❌ No board data."
+    return query_cards(author=AGENT_ID)
+
+@mcp.tool()
 def snapshot() -> str:
     """Save a snapshot of the current board state for progress tracking."""
     board = _load_board()
