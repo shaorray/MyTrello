@@ -1,34 +1,60 @@
 # MyTrello
 
-A lightweight Trello-like kanban board web app. Single HTML file, no build — just open it.
+A local Trello-like board for project tracking, with MCP tools for AI agents to read/write the board.
 
-## Features
+## What's Included
 
-- **Boards** — multiple boards, switch between them
-- **Lists** — drag to reorder, rename inline, color customize, duplicate, archive, delete
-- **Cards** — drag between lists, click to open detail modal
-  - Title, description, labels (9 preset colors), due date, priority
-  - Checklists with progress tracking
-  - Archive / delete
-- **Drag & Drop** — both cards and lists are reorderable via drag
-- **Persistence** — localStorage (no backend needed)
-- **Export / Import** — JSON backup/restore
-- **Archive** — archived cards can be restored or permanently deleted
+| File | Description |
+|------|-------------|
+| `index.html` | Board web app — dark mode, drag-drop, checklists, labels |
+| `mcp_server.py` | MCP server with 16 tools (board CRUD + Scrum events) |
+| `sync_server.py` | Local HTTP server (localhost:8899) for browser sync |
+| `tracker.py` | Snapshot + diff engine for progress tracking |
+| `daily_sync.py` | Daily auto-sync (Hindsight API + logs → board) |
+| `push.py` | CLI tool for board updates |
+| `extract_trello.py` | Parser for saved Trello HTML pages |
 
-## Usage
+## Quick Start
 
-Open `index.html` in any browser. Data is stored in localStorage.
+```bash
+# Start the server
+python3 sync_server.py --port 8899
 
-## Shortcuts
-
-- `Enter` in card textarea → add card
-- `Enter` in list input → add list
-- `Esc` → close any modal/menu
-
-## File Structure
-
+# Open the board
+open http://localhost:8899/index.html
 ```
-MyTrello/
-├── index.html   # The entire app (HTML + CSS + JS)
-└── README.md
+
+## MCP Tools
+
+**Board:** `get_board`, `add_card`, `move_card`, `rename_card`, `delete_card`, `add_list`, `rename_list`, `search_cards`
+
+**Tracking:** `snapshot`, `get_diff`, `get_history`, `get_progress_report`
+
+**Scrum:** `sprint_planning`, `daily_scrum`, `sprint_review`, `sprint_retrospective`
+
+## Register MCP Server
+
+```json
+{
+  "mcp": {
+    "servers": {
+      "mytrello": {
+        "command": "python3",
+        "args": ["/path/to/MyTrello/mcp_server.py"],
+        "transport": "stdio"
+      }
+    }
+  }
+}
 ```
+
+## Auto-start (systemd)
+
+```bash
+cp mytrello.service ~/.config/systemd/user/
+systemctl --user enable mytrello
+```
+
+## License
+
+MIT
