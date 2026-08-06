@@ -793,6 +793,39 @@ function autoSyncToServer() {
       list_aliases: board.listAliases || {},
       total_lists: board.lists.length,
       total_cards: board.lists.reduce((s, l) => s + l.cards.length, 0),
+      current_board_id: state.currentBoardId,
+      all_boards: Object.keys(state.boards).map(bid => {
+        const b = state.boards[bid];
+        return {
+          id: bid,
+          name: b.name,
+          list_aliases: b.listAliases || {},
+          lists: b.lists.map(l => ({
+            name: l.title,
+            cards: l.cards.map(c => ({
+              id: c.id, title: c.title, desc: c.desc || '',
+              labels: (c.labels || []).map(id => {
+                const lbl = LABELS.find(x => x.id === id);
+                return { color: lbl ? lbl.id : id, title: lbl ? lbl.name : id };
+              }),
+              due: c.due || '', priority: c.priority || '',
+              checklists: c.checklists || [], comments: c.comments || [],
+              attachments: 0, cover_url: null, url: null
+            }))
+          }))
+        };
+      }),
+      archived: (state.archived || []).map(a => ({
+        card: { id: a.card.id, title: a.card.title, desc: a.card.desc || '',
+               labels: (a.card.labels || []).map(id => {
+                 const lbl = LABELS.find(x => x.id === id);
+                 return { color: lbl ? lbl.id : id, title: lbl ? lbl.name : id };
+               }),
+               due: a.card.due || '', priority: a.card.priority || '',
+               checklists: a.card.checklists || [], comments: a.card.comments || [],
+               attachments: 0, cover_url: null, url: null, author: a.card.author || 'human' },
+        boardId: a.boardId, listId: a.listId
+      })),
       lists: board.lists.map(l => ({
         name: l.title,
         cards: l.cards.map(c => ({
@@ -993,6 +1026,37 @@ function syncSnapshot() {
     list_aliases: board.listAliases || {},
     total_lists: board.lists.length,
     total_cards: board.lists.reduce((sum, l) => sum + l.cards.length, 0),
+    current_board_id: state.currentBoardId,
+    all_boards: Object.keys(state.boards).map(bid => {
+      const b = state.boards[bid];
+      return {
+        id: bid, name: b.name, list_aliases: b.listAliases || {},
+        lists: b.lists.map(l => ({
+          name: l.title,
+          cards: l.cards.map(c => ({
+            id: c.id, title: c.title, desc: c.desc || '',
+            labels: (c.labels || []).map(lid => {
+              const label = LABELS.find(lb => lb.id === lid);
+              return label ? { color: label.id, title: label.name } : { color: lid, title: lid };
+            }),
+            due: c.due || '', priority: c.priority || '',
+            checklists: c.checklists || [], comments: c.comments || [],
+            attachments: 0, cover_url: null, url: null
+          }))
+        }))
+      };
+    }),
+    archived: (state.archived || []).map(a => ({
+      card: { id: a.card.id, title: a.card.title, desc: a.card.desc || '',
+              labels: (a.card.labels || []).map(lid => {
+                const label = LABELS.find(lb => lb.id === lid);
+                return label ? { color: label.id, title: label.name } : { color: lid, title: lid };
+              }),
+              due: a.card.due || '', priority: a.card.priority || '',
+              checklists: a.card.checklists || [], comments: a.card.comments || [],
+              attachments: 0, cover_url: null, url: null, author: a.card.author || 'human' },
+      boardId: a.boardId, listId: a.listId
+    })),
     lists: board.lists.map(l => ({
       name: l.title,
       cards: l.cards.map(c => ({

@@ -661,6 +661,123 @@ def get_my_cards() -> str:
     return query_cards(author=AGENT_ID)
 
 @mcp.tool()
+def list_boards() -> str:
+    """List all boards the user has, with card counts. The AI normally
+    operates on the 'current' board; use switch_board to change which one.
+    """
+    board = _load_board()
+    if not board:
+        return "❌ No board data."
+    all_boards = board.get('all_boards') or []
+    if not all_boards:
+        return f"Only one board visible: {board.get('board_name', '?')} ({board.get('total_lists', 0)} lists, {board.get('total_cards', 0)} cards)."
+    lines = [f"📋 {len(all_boards)} board(s):"]
+    current_id = board.get('current_board_id')
+    for b in all_boards:
+        total = sum(len(l.get('cards', [])) for l in b.get('lists', []))
+        marker = ' ← current' if b.get('id') == current_id else ''
+        lines.append(f"  {b.get('name', '?')} ({total} cards){marker}")
+    return '\n'.join(lines)
+
+@mcp.tool()
+def switch_board(board_name: str) -> str:
+    """Switch the AI's active board by name (exact or fuzzy match).
+
+    Args:
+        board_name: Name of the board to switch to
+    """
+    board = _load_board()
+    if not board:
+        return "❌ No board data."
+    all_boards = board.get('all_boards') or []
+    if not all_boards:
+        return f"Only one board ({board.get('board_name', '?')}) is available."
+    target = None
+    n = board_name.lower()
+    for b in all_boards:
+        if b.get('name', '').lower() == n:
+            target = b; break
+    if not target:
+        for b in all_boards:
+            if n in b.get('name', '').lower():
+                target = b; break
+    if not target:
+        return f"❌ Board '{board_name}' not found. Available: {[b.get('name') for b in all_boards]}"
+    # Replace the top-level board fields with the target board's data
+    target_lists = target.get('lists', [])
+    board['board_name'] = target.get('name', board_name)
+    board['current_board_id'] = target.get('id')
+    board['lists'] = target_lists
+    board['list_aliases'] = target.get('list_aliases', {})
+    board['total_lists'] = len(target_lists)
+    board['total_cards'] = sum(len(l.get('cards', [])) for l in target_lists)
+    save_board(board)
+    return f"✅ Switched to board '{board['board_name']}' ({board['total_lists']} lists, {board['total_cards']} cards)."
+
+@mcp.tool()
+def get_archived() -> str:
+    """List all archived cards (across all boards). Use to recall completed
+    work that's no longer on the active board."""
+    board = _load_board()
+    if not board:
+        return "❌ No board data."
+    archived = board.get('archived') or []
+    if not archived:
+        return "No archived cards."
+    lines = [f"📦 {len(archived)} archived card(s):"]
+    for a in archived:
+        card = a.get('card', {})
+        title = card.get('title', '?')
+        who = card.get('author', 'human')
+        lines.append(f"  • {title} (by {who})")
+    return '\n'.join(lines)
+
+@mcp.tool()
+def restore_archived(card_title: str) -> str:
+    """Restore an archived card back to the board. The card returns to its
+    original list (or the first list if the original was deleted).
+
+    Args:
+        card_title: Title of the archived card (exact or fuzzy match)
+    """
+    board = _load_board()
+    if not board:
+        return "❌ No board data."
+    archived = board.get('archived') or []
+    if not archived:
+        return "No archived cards to restore."
+    target = None
+    t = card_title.lower()
+    for a in archived:
+        if a.get('card', {}).get('title', '').lower() == t:
+            target = a; break
+    if not target:
+        for a in archived:
+            if t in a.get('card', {}).get('title', '').lower():
+                target = a; break
+    if not target:
+        return f"❌ Archived card '{card_title}' not found."
+    # Remove from archive
+    archived.remove(target)
+    board['archived'] = archived
+    # Add to the original list (or first list)
+    list_name = None
+    for lst in board['lists']:
+        if lst.get('name') == target.get('listId') or lst.get('id') == target.get('listId'):
+            list_name = lst['name']
+            lst['cards'].append(target['card'])
+            break
+    if not list_name and board['lists']:
+        board['lists'][0]['cards'].append(target['card'])
+        list_name = board['lists'][0]['name']
+    recount(board)
+    save_board(board)
+    append_event(AGENT_ID, 'restore_archived', card_id=target['card'].get('id'),
+                 card_title=target['card'].get('title'), list_name=list_name)
+    push_to_browser(board, f'AI restored "{target["card"].get("title")}" from archive')
+    return f"✅ Restored '{target['card'].get('title')}' to '{list_name}'."
+
+@mcp.tool()
 def snapshot() -> str:
     """Save a snapshot of the current board state for progress tracking."""
     board = _load_board()
