@@ -23,6 +23,33 @@ os.makedirs(SNAPSHOT_DIR, exist_ok=True)
 
 EVENTS_PATH = os.path.join(SNAPSHOT_DIR, 'events.jsonl')
 _EVENTS_LOCK = os.path.join(SNAPSHOT_DIR, '.events.lock')
+_BOARD_LOCK = os.path.join(SNAPSHOT_DIR, '.board.lock')
+
+
+class BoardLockedError(Exception):
+    """Raised when the board write lock cannot be acquired."""
+    pass
+
+
+def _acquire_board_lock(blocking=False, retries=10, retry_delay=0.05):
+    """Acquire an exclusive board write lock. Returns the lock fd (to be
+    released with _release_board_lock). If blocking=False, tries up to
+    `retries` times with `retry_delay` seconds between attempts; raises
+    BoardLockedError if it can't get the lock.
+    """
+    import time as _time
+    lock_fd = os.open(_BOARD_LOCK, os.O_CREAT | os.O_RDWR, 0o644)
+    if blocking:
+        fcntl.flock(lock_fd, fcntl.LOCK_EX)
+        return lock_fd
+    for _ in range(retries):
+        try:
+            fcntl.flock(lock_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return lock_fd
+        except (BlockingIOError, OSError):
+            _time.sleep(retry_delay)
+    os.close(lock_fd)
+    raise BoardLockedError("Could not acquire board write lock (another writer is active)")
 
 # ===== Parser =====
 def extract_board(html_content):
@@ -100,40 +127,46 @@ def _atomic_write(path, data_str):
     os.replace(tmp_path, path)
 
 def save_snapshot(board, source_file=None, author=None):
-    """Save a board state as a timestamped snapshot.
+    """Save a board state as a timestamped snapshot. Thread/process-safe
+    via a file lock (only one writer at a time).
 
     Args:
         board: board dict.
         source_file: identifier of the producer (e.g. 'browser_sync', 'mcp_write').
         author: optional agent_id of whoever triggered this snapshot.
     """
-    ts = datetime.now().strftime('%Y-%m-%d_%H%M%S')
-    
-    snapshot = {
-        'timestamp': ts,
-        'datetime': datetime.now().isoformat(),
-        'source_file': source_file,
-        'author': author,
-        'board': normalize_board(board) or board
-    }
-    
-    # Avoid same-second filename collisions by appending a zero-padded
-    # counter suffix if needed (zero-padded so lexicographic sort matches
-    # chronological order).
-    filepath = os.path.join(SNAPSHOT_DIR, f'snapshot_{ts}.json')
-    if os.path.exists(filepath):
-        i = 1
-        while os.path.exists(os.path.join(SNAPSHOT_DIR, f'snapshot_{ts}_{i:03d}.json')):
-            i += 1
-        filepath = os.path.join(SNAPSHOT_DIR, f'snapshot_{ts}_{i:03d}.json')
-    
-    _atomic_write(filepath, json.dumps(snapshot, indent=2, ensure_ascii=False))
-    
-    # Also update the "latest" pointer (atomic)
-    latest_path = os.path.join(SNAPSHOT_DIR, 'latest.json')
-    _atomic_write(latest_path, json.dumps(snapshot, indent=2, ensure_ascii=False))
-    
-    return filepath, snapshot
+    lock_fd = _acquire_board_lock()
+    try:
+        ts = datetime.now().strftime('%Y-%m-%d_%H%M%S')
+        
+        snapshot = {
+            'timestamp': ts,
+            'datetime': datetime.now().isoformat(),
+            'source_file': source_file,
+            'author': author,
+            'board': normalize_board(board) or board
+        }
+        
+        # Avoid same-second filename collisions by appending a zero-padded
+        # counter suffix if needed (zero-padded so lexicographic sort matches
+        # chronological order).
+        filepath = os.path.join(SNAPSHOT_DIR, f'snapshot_{ts}.json')
+        if os.path.exists(filepath):
+            i = 1
+            while os.path.exists(os.path.join(SNAPSHOT_DIR, f'snapshot_{ts}_{i:03d}.json')):
+                i += 1
+            filepath = os.path.join(SNAPSHOT_DIR, f'snapshot_{ts}_{i:03d}.json')
+        
+        _atomic_write(filepath, json.dumps(snapshot, indent=2, ensure_ascii=False))
+        
+        # Also update the "latest" pointer (atomic)
+        latest_path = os.path.join(SNAPSHOT_DIR, 'latest.json')
+        _atomic_write(latest_path, json.dumps(snapshot, indent=2, ensure_ascii=False))
+        
+        return filepath, snapshot
+    finally:
+        fcntl.flock(lock_fd, fcntl.LOCK_UN)
+        os.close(lock_fd)
 
 def load_snapshots():
     """Load all snapshots sorted by timestamp. Skips corrupt files."""

@@ -30,6 +30,8 @@ from tracker import (
     append_event, load_events, events_to_text, normalize_board, find_list_by_role
 )
 from tracker import _DEFAULT_ALIASES
+from tracker import _acquire_board_lock, BoardLockedError
+import fcntl as _fcntl
 
 SNAPSHOT_DIR = os.path.join(SCRIPT_DIR, 'snapshots')
 SERVER_URL = 'http://localhost:8899'
@@ -53,6 +55,9 @@ def _load_board():
     return None
 
 def save_board(board):
+    """Save the board to latest.json + a timestamped snapshot, under a
+    file lock so concurrent writers (MCP, daily_sync, browser) can't
+    clobber each other's writes. Retries once on lock contention."""
     latest_path = os.path.join(SNAPSHOT_DIR, 'latest.json')
     snapshot = {
         'timestamp': datetime.now().strftime('%Y-%m-%d_%H%M%S'),
@@ -60,15 +65,27 @@ def save_board(board):
         'source_file': 'mcp_write',
         'board': board
     }
-    # Atomic write: temp file + os.replace
-    tmp_path = latest_path + '.tmp'
-    with open(tmp_path, 'w', encoding='utf-8') as f:
-        json.dump(snapshot, f, indent=2, ensure_ascii=False)
-    os.replace(tmp_path, latest_path)
+    for attempt in range(2):
+        try:
+            lock_fd = _acquire_board_lock()
+            break
+        except BoardLockedError:
+            if attempt == 1:
+                return  # silently give up; the next tool call will retry
+            import time as _t; _t.sleep(0.1)
+    try:
+        # Atomic write: temp file + os.replace
+        tmp_path = latest_path + '.tmp'
+        with open(tmp_path, 'w', encoding='utf-8') as f:
+            json.dump(snapshot, f, indent=2, ensure_ascii=False)
+        os.replace(tmp_path, latest_path)
+    finally:
+        _fcntl.flock(lock_fd, _fcntl.LOCK_UN)
+        os.close(lock_fd)
     # Also persist a timestamped snapshot so MCP writes appear in history/diffs.
     try:
         save_snapshot(board, source_file='mcp_write', author=AGENT_ID)
-    except Exception:
+    except (BoardLockedError, Exception):
         pass  # snapshot is best-effort; latest.json is the primary store
 
 def _new_id(prefix):

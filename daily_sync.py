@@ -16,6 +16,8 @@ sys.path.insert(0, SCRIPT_DIR)
 from tracker import (save_snapshot, load_snapshots, diff_snapshots, diff_to_text,
                      board_to_text, get_latest_snapshot, append_event, normalize_board,
                      find_list_by_role)
+from tracker import _acquire_board_lock, BoardLockedError
+import fcntl as _fcntl
 
 MEMORY_DIR = os.path.expanduser("~/.openclaw/workspace/memory")
 SNAPSHOT_DIR = os.path.join(SCRIPT_DIR, 'snapshots')
@@ -108,7 +110,18 @@ def save_board(board):
         'source_file': 'daily_cron',
         'board': board
     }
-    _atomic_write(latest_path, json.dumps(snapshot, indent=2, ensure_ascii=False))
+    for attempt in range(2):
+        try:
+            lock_fd = _acquire_board_lock()
+            break
+        except BoardLockedError:
+            if attempt == 1: return
+            import time as _t; _t.sleep(0.1)
+    try:
+        _atomic_write(latest_path, json.dumps(snapshot, indent=2, ensure_ascii=False))
+    finally:
+        _fcntl.flock(lock_fd, _fcntl.LOCK_UN)
+        os.close(lock_fd)
 
 def _new_id(prefix):
     """Generate a unique card id with timestamp + random suffix."""
