@@ -306,6 +306,229 @@ def rename_list(old_name: str, new_name: str) -> str:
     push_to_browser(board, f'AI renamed list "{old_name}" → "{new_name}"')
     return f"✅ Renamed list '{old_name}' → '{new_name}'."
 
+# ===== Field-level write tools (desc/due/priority/checklist/label/comment) =====
+# These modify a single field on a card, save, emit an event, and push a
+# targeted card_update so the browser only re-renders that field.
+
+@mcp.tool()
+def set_description(card: str, description: str) -> str:
+    """Set the description (notes) on a card.
+
+    Args:
+        card: Card title to find (exact match preferred, then fuzzy)
+        description: New description text (pass empty string to clear)
+    """
+    board = _load_board()
+    if not board:
+        return "❌ No board data."
+    found = find_card(board, card)
+    if not found:
+        return f"❌ Card '{card}' not found."
+    lst, c = found
+    c['desc'] = description
+    save_board(board)
+    append_event(AGENT_ID, 'set_description', card_id=c.get('id'), card_title=c['title'],
+                 list_name=lst['name'])
+    push_card_update(lst['name'], c['title'], {'desc': description},
+                     f'AI set description on "{c["title"]}"')
+    return f"✅ Set description on '{c['title']}'."
+
+@mcp.tool()
+def set_due(card: str, due_date: str = "") -> str:
+    """Set or clear the due date on a card.
+
+    Args:
+        card: Card title to find (exact match preferred, then fuzzy)
+        due_date: Due date in YYYY-MM-DD format, or empty string to clear
+    """
+    board = _load_board()
+    if not board:
+        return "❌ No board data."
+    found = find_card(board, card)
+    if not found:
+        return f"❌ Card '{card}' not found."
+    lst, c = found
+    c['due'] = due_date
+    save_board(board)
+    append_event(AGENT_ID, 'set_due', card_id=c.get('id'), card_title=c['title'],
+                 list_name=lst['name'], details={'due': due_date})
+    push_card_update(lst['name'], c['title'], {'due': due_date},
+                     f'AI set due "{due_date}" on "{c["title"]}"')
+    return f"✅ Set due={due_date or '(cleared)'} on '{c['title']}'."
+
+@mcp.tool()
+def set_priority(card: str, priority: str = "") -> str:
+    """Set or clear the priority on a card.
+
+    Args:
+        card: Card title to find (exact match preferred, then fuzzy)
+        priority: One of 'low','medium','high','critical', or empty string to clear
+    """
+    board = _load_board()
+    if not board:
+        return "❌ No board data."
+    found = find_card(board, card)
+    if not found:
+        return f"❌ Card '{card}' not found."
+    valid = {'', 'low', 'medium', 'high', 'critical'}
+    p = priority.lower().strip()
+    if p not in valid:
+        return f"❌ Invalid priority '{priority}'. Use one of: low, medium, high, critical (or empty to clear)."
+    lst, c = found
+    c['priority'] = p
+    save_board(board)
+    append_event(AGENT_ID, 'set_priority', card_id=c.get('id'), card_title=c['title'],
+                 list_name=lst['name'], details={'priority': p})
+    push_card_update(lst['name'], c['title'], {'priority': p},
+                     f'AI set priority "{p}" on "{c["title"]}"')
+    return f"✅ Set priority={p or '(cleared)'} on '{c['title']}'."
+
+@mcp.tool()
+def set_label(card: str, label_color: str) -> str:
+    """Set a label on a card (replaces existing labels).
+
+    Args:
+        card: Card title to find (exact match preferred, then fuzzy)
+        label_color: Label color: red, orange, yellow, green, blue, purple, pink, sky, black
+    """
+    valid_colors = {'red','orange','yellow','green','blue','purple','pink','sky','black'}
+    lc = label_color.lower().strip()
+    if lc not in valid_colors:
+        return f"❌ Invalid label color '{label_color}'. Use one of: {sorted(valid_colors)}"
+    board = _load_board()
+    if not board:
+        return "❌ No board data."
+    found = find_card(board, card)
+    if not found:
+        return f"❌ Card '{card}' not found."
+    lst, c = found
+    c['labels'] = [{'color': lc, 'title': lc}]
+    save_board(board)
+    append_event(AGENT_ID, 'set_label', card_id=c.get('id'), card_title=c['title'],
+                 list_name=lst['name'], details={'label': lc})
+    push_card_update(lst['name'], c['title'],
+                     {'labels': [{'color': lc, 'title': lc}]},
+                     f'AI set label "{lc}" on "{c["title"]}"')
+    return f"✅ Set label={lc} on '{c['title']}'."
+
+@mcp.tool()
+def add_checklist(card: str, checklist_title: str) -> str:
+    """Add a checklist to a card.
+
+    Args:
+        card: Card title to find (exact match preferred, then fuzzy)
+        checklist_title: Title for the new checklist (e.g. 'Steps','Acceptance criteria')
+    """
+    board = _load_board()
+    if not board:
+        return "❌ No board data."
+    found = find_card(board, card)
+    if not found:
+        return f"❌ Card '{card}' not found."
+    lst, c = found
+    checklists = c.get('checklists') or []
+    for cl in checklists:
+        if cl.get('title') == checklist_title:
+            return f"❌ Checklist '{checklist_title}' already exists on '{c['title']}'."
+    new_cl = {'title': checklist_title, 'items': []}
+    checklists.append(new_cl)
+    c['checklists'] = checklists
+    save_board(board)
+    append_event(AGENT_ID, 'add_checklist', card_id=c.get('id'), card_title=c['title'],
+                 list_name=lst['name'], details={'checklist': checklist_title})
+    push_card_update(lst['name'], c['title'], {'checklists': checklists},
+                     f'AI added checklist "{checklist_title}" to "{c["title"]}"')
+    return f"✅ Added checklist '{checklist_title}' to '{c['title']}'."
+
+@mcp.tool()
+def add_checklist_item(card: str, checklist_title: str, item_text: str) -> str:
+    """Add an item to an existing checklist on a card.
+
+    Args:
+        card: Card title to find (exact match preferred, then fuzzy)
+        checklist_title: Title of the checklist to add to
+        item_text: Text of the checklist item
+    """
+    board = _load_board()
+    if not board:
+        return "❌ No board data."
+    found = find_card(board, card)
+    if not found:
+        return f"❌ Card '{card}' not found."
+    lst, c = found
+    checklists = c.get('checklists') or []
+    cl = next((x for x in checklists if x.get('title') == checklist_title), None)
+    if not cl:
+        titles = [x.get('title') for x in checklists]
+        return f"❌ Checklist '{checklist_title}' not found on '{c['title']}'. Checklists: {titles}"
+    cl['items'].append({'text': item_text, 'done': False})
+    c['checklists'] = checklists
+    save_board(board)
+    append_event(AGENT_ID, 'add_checklist_item', card_id=c.get('id'), card_title=c['title'],
+                 list_name=lst['name'],
+                 details={'checklist': checklist_title, 'item': item_text})
+    push_card_update(lst['name'], c['title'], {'checklists': checklists},
+                     f'AI added checklist item to "{c["title"]}"')
+    return f"✅ Added item '{item_text}' to checklist '{checklist_title}' on '{c['title']}'."
+
+@mcp.tool()
+def toggle_checklist_item(card: str, checklist_title: str, item_text: str) -> str:
+    """Toggle the done state of a checklist item.
+
+    Args:
+        card: Card title to find (exact match preferred, then fuzzy)
+        checklist_title: Title of the checklist
+        item_text: Text of the item to toggle
+    """
+    board = _load_board()
+    if not board:
+        return "❌ No board data."
+    found = find_card(board, card)
+    if not found:
+        return f"❌ Card '{card}' not found."
+    lst, c = found
+    checklists = c.get('checklists') or []
+    cl = next((x for x in checklists if x.get('title') == checklist_title), None)
+    if not cl:
+        return f"❌ Checklist '{checklist_title}' not found on '{c['title']}'."
+    item = next((x for x in cl['items'] if x.get('text') == item_text), None)
+    if not item:
+        return f"❌ Item '{item_text}' not found in checklist '{checklist_title}'."
+    item['done'] = not item.get('done', False)
+    c['checklists'] = checklists
+    save_board(board)
+    append_event(AGENT_ID, 'toggle_checklist_item', card_id=c.get('id'), card_title=c['title'],
+                 list_name=lst['name'],
+                 details={'checklist': checklist_title, 'item': item_text, 'done': item['done']})
+    push_card_update(lst['name'], c['title'], {'checklists': checklists},
+                     f'AI toggled checklist item on "{c["title"]}"')
+    return f"✅ Toggled '{item_text}' → {'done' if item['done'] else 'pending'} on '{c['title']}'."
+
+@mcp.tool()
+def add_comment(card: str, text: str) -> str:
+    """Add a comment to a card. The comment is attributed to this AI agent.
+
+    Args:
+        card: Card title to find (exact match preferred, then fuzzy)
+        text: Comment text
+    """
+    board = _load_board()
+    if not board:
+        return "❌ No board data."
+    found = find_card(board, card)
+    if not found:
+        return f"❌ Card '{card}' not found."
+    lst, c = found
+    comments = c.get('comments') or []
+    comments.append({'ts': datetime.now().isoformat(), 'agent_id': AGENT_ID, 'text': text})
+    c['comments'] = comments
+    save_board(board)
+    append_event(AGENT_ID, 'add_comment', card_id=c.get('id'), card_title=c['title'],
+                 list_name=lst['name'], details={'comment': text[:80]})
+    push_card_update(lst['name'], c['title'], {'comments': comments},
+                     f'AI commented on "{c["title"]}"')
+    return f"✅ Added comment to '{c['title']}'."
+
 @mcp.tool()
 def search_cards(query: str) -> str:
     """Search for cards by keyword across all lists.

@@ -117,13 +117,15 @@ def save_snapshot(board, source_file=None, author=None):
         'board': normalize_board(board) or board
     }
     
-    # Avoid same-second filename collisions by appending a counter suffix if needed.
+    # Avoid same-second filename collisions by appending a zero-padded
+    # counter suffix if needed (zero-padded so lexicographic sort matches
+    # chronological order).
     filepath = os.path.join(SNAPSHOT_DIR, f'snapshot_{ts}.json')
     if os.path.exists(filepath):
         i = 1
-        while os.path.exists(os.path.join(SNAPSHOT_DIR, f'snapshot_{ts}_{i}.json')):
+        while os.path.exists(os.path.join(SNAPSHOT_DIR, f'snapshot_{ts}_{i:03d}.json')):
             i += 1
-        filepath = os.path.join(SNAPSHOT_DIR, f'snapshot_{ts}_{i}.json')
+        filepath = os.path.join(SNAPSHOT_DIR, f'snapshot_{ts}_{i:03d}.json')
     
     _atomic_write(filepath, json.dumps(snapshot, indent=2, ensure_ascii=False))
     

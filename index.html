@@ -660,6 +660,10 @@ body {
           <div id="modalChecklists"></div>
           <button class="modal-sidebar-btn" style="margin-top:8px; width:auto; display:inline-flex;" onclick="addChecklist()">+ Add checklist</button>
         </div>
+        <div class="modal-section">
+          <h3>💬 Comments</h3>
+          <div id="modalComments"></div>
+        </div>
       </div>
       <div class="modal-sidebar">
         <div class="modal-section">
@@ -783,6 +787,7 @@ function autoSyncToServer() {
           due: c.due || '',
           priority: c.priority || '',
           checklists: c.checklists || [],
+          comments: c.comments || [],
           attachments: 0,
           cover_url: null,
           url: null
@@ -981,6 +986,7 @@ function syncSnapshot() {
         due: c.due || '',
         priority: c.priority || '',
         checklists: c.checklists || [],
+        comments: c.comments || [],
         attachments: 0,
         cover_url: null,
         url: null
@@ -1114,6 +1120,7 @@ function applyRemoteUpdate(data) {
           if (rc.due !== undefined) existing.due = rc.due;
           if (rc.priority !== undefined) existing.priority = rc.priority;
           if (rc.checklists !== undefined) existing.checklists = rc.checklists;
+          if (rc.comments !== undefined) existing.comments = rc.comments;
         }
       });
     } else {
@@ -1747,6 +1754,7 @@ function openCardModal(listId, cardId) {
   }
   if (!card.checklists) card.checklists = [];
   renderChecklists(card);
+  renderComments(card);
 
   document.getElementById('cardModal').classList.add('active');
   // Focus title for quick editing
@@ -1837,6 +1845,46 @@ function renderChecklists(card) {
     row.addEventListener('mouseenter', () => { const b = row.querySelector('.btn-cancel'); if (b) b.style.opacity = '1'; });
     row.addEventListener('mouseleave', () => { const b = row.querySelector('.btn-cancel'); if (b) b.style.opacity = '0'; });
   });
+}
+
+// ===== Comments =====
+function renderComments(card) {
+  const el = document.getElementById('modalComments');
+  if (!el) return;
+  const comments = card.comments || [];
+  let html = '';
+  if (comments.length === 0) {
+    html = '<p style="color:var(--text-light); font-size:13px;">No comments yet.</p>';
+  } else {
+    html = comments.map(cm => {
+      const ts = cm.ts ? cm.ts.slice(5,16).replace('T',' ') : '';
+      const who = escapeHtml(cm.agent_id || 'user');
+      const text = escapeHtml(cm.text || '');
+      return `<div style="padding:8px; border:1px solid var(--border); border-radius:6px; margin-bottom:6px;">
+        <div style="font-size:12px; color:var(--text-light); margin-bottom:4px;"><b>${who}</b> · ${ts}</div>
+        <div style="font-size:13px; white-space:pre-wrap;">${text}</div>
+      </div>`;
+    }).join('');
+  }
+  html += `<div style="display:flex; gap:6px; margin-top:8px;">
+    <input type="text" id="modalCommentInput" placeholder="Add a comment..." style="flex:1; padding:6px 10px; border:1px solid var(--border); border-radius:4px; background:var(--card-bg); color:var(--text); font-size:13px;">
+    <button class="btn btn-primary" style="padding:4px 12px;" onclick="addCommentFromModal()">Add</button>
+  </div>`;
+  el.innerHTML = html;
+}
+
+function addCommentFromModal() {
+  if (!currentCardId || !currentListId) return;
+  const input = document.getElementById('modalCommentInput');
+  if (!input || !input.value.trim()) return;
+  const board = getCurrentBoard();
+  const list = board.lists.find(l => l.id === currentListId);
+  const card = list.cards.find(c => c.id === currentCardId);
+  if (!card.comments) card.comments = [];
+  card.comments.push({ ts: new Date().toISOString(), agent_id: 'human', text: input.value.trim() });
+  input.value = '';
+  save();
+  renderComments(card);
 }
 
 function addChecklist() {
