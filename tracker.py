@@ -13,13 +13,16 @@ Usage:
   python3 tracker.py history                         # List all snapshots
   python3 tracker.py report                          # Full progress report
 """
-import re, json, sys, os, argparse
+import re, json, sys, os, argparse, fcntl
 from html import unescape
 from datetime import datetime
 
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 SNAPSHOT_DIR = os.path.join(SCRIPT_DIR, 'snapshots')
 os.makedirs(SNAPSHOT_DIR, exist_ok=True)
+
+EVENTS_PATH = os.path.join(SNAPSHOT_DIR, 'events.jsonl')
+_EVENTS_LOCK = os.path.join(SNAPSHOT_DIR, '.events.lock')
 
 # ===== Parser =====
 def extract_board(html_content):
@@ -96,14 +99,21 @@ def _atomic_write(path, data_str):
         f.write(data_str)
     os.replace(tmp_path, path)
 
-def save_snapshot(board, source_file=None):
-    """Save a board state as a timestamped snapshot."""
+def save_snapshot(board, source_file=None, author=None):
+    """Save a board state as a timestamped snapshot.
+
+    Args:
+        board: board dict.
+        source_file: identifier of the producer (e.g. 'browser_sync', 'mcp_write').
+        author: optional agent_id of whoever triggered this snapshot.
+    """
     ts = datetime.now().strftime('%Y-%m-%d_%H%M%S')
     
     snapshot = {
         'timestamp': ts,
         'datetime': datetime.now().isoformat(),
         'source_file': source_file,
+        'author': author,
         'board': board
     }
     
@@ -142,6 +152,110 @@ def get_latest_snapshot():
     """Get the most recent snapshot."""
     snaps = load_snapshots()
     return snaps[-1] if snaps else None
+
+# ===== Append-only Event Log =====
+# Every AI/agent write appends one JSON object per line to events.jsonl.
+# Snapshots remain for full-board state diffs; events capture the granular
+# history of who did what, when — including intermediate writes between
+# snapshots. Each event: {ts, agent_id, action, card_id, card_title,
+# list_name, details}.
+
+def append_event(agent_id, action, card_id=None, card_title=None,
+                  list_name=None, details=None):
+    """Append a single event to the append-only event log (events.jsonl).
+
+    Args:
+        agent_id: who performed the action (e.g. 'mcp', 'daily_sync', 'push_cli').
+        action: one of 'add_card','move_card','rename_card','delete_card',
+                'add_list','rename_list','set_due','set_priority',
+                'set_description','add_checklist','add_checklist_item',
+                'toggle_checklist_item','add_comment','set_label'.
+        card_id: id of the card affected (if any).
+        card_title: title of the card (for human-readable history).
+        list_name: list the card is in (or was moved to).
+        details: dict of extra fields (e.g. {'from':'Backlog','to':'Done'}).
+    """
+    event = {
+        'ts': datetime.now().isoformat(),
+        'agent_id': agent_id or 'unknown',
+        'action': action,
+        'card_id': card_id,
+        'card_title': card_title,
+        'list_name': list_name,
+        'details': details or {},
+    }
+    line = json.dumps(event, ensure_ascii=False)
+    # Append under a file lock to avoid interleaved lines from concurrent writers.
+    os.makedirs(os.path.dirname(EVENTS_PATH), exist_ok=True)
+    lock_fd = os.open(_EVENTS_LOCK, os.O_CREAT | os.O_RDWR, 0o644)
+    try:
+        fcntl.flock(lock_fd, fcntl.LOCK_EX)
+        with open(EVENTS_PATH, 'a', encoding='utf-8') as f:
+            f.write(line + '\n')
+    finally:
+        fcntl.flock(lock_fd, fcntl.LOCK_UN)
+        os.close(lock_fd)
+    return event
+
+def load_events(since_ts=None, agent_id=None, action=None, limit=None):
+    """Read the event log, optionally filtered. Robust to partial/corrupt lines.
+
+    Args:
+        since_ts: ISO timestamp string; only events with ts >= this are returned.
+        agent_id: only events from this agent.
+        action: only events with this action.
+        limit: cap number of returned events (most recent first when set).
+    """
+    if not os.path.exists(EVENTS_PATH):
+        return []
+    events = []
+    try:
+        with open(EVENTS_PATH, 'r', encoding='utf-8') as f:
+            for line in f:
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    ev = json.loads(line)
+                except json.JSONDecodeError:
+                    continue  # skip corrupt/partial line
+                if since_ts and ev.get('ts', '') < since_ts:
+                    continue
+                if agent_id and ev.get('agent_id') != agent_id:
+                    continue
+                if action and ev.get('action') != action:
+                    continue
+                events.append(ev)
+    except OSError:
+        return []
+    if limit and len(events) > limit:
+        events = events[-limit:]
+    return events
+
+def events_to_text(events):
+    """Render a list of events as compact, human-readable text."""
+    if not events:
+        return "(no events)"
+    lines = []
+    for ev in events:
+        ts = ev.get('ts', '?')
+        if len(ts) >= 16:
+            ts = ts[5:16]  # MM-DD HH:MM
+        agent = ev.get('agent_id', '?')
+        action = ev.get('action', '?')
+        title = ev.get('card_title') or ev.get('card_id') or ''
+        lst = ev.get('list_name') or ''
+        details = ev.get('details', {})
+        parts = [ts, f"[{agent}]", action]
+        if title:
+            parts.append(f'"{title}"')
+        if lst:
+            parts.append(f'({lst})')
+        if details:
+            d = ' '.join(f'{k}={v}' for k, v in details.items())
+            parts.append(d)
+        lines.append(' '.join(parts))
+    return '\n'.join(lines)
 
 # ===== Diff Engine =====
 def diff_snapshots(old, new):

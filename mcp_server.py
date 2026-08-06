@@ -26,11 +26,13 @@ SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, SCRIPT_DIR)
 from tracker import (
     save_snapshot, load_snapshots, diff_snapshots,
-    diff_to_text, board_to_text, get_latest_snapshot, progress_report
+    diff_to_text, board_to_text, get_latest_snapshot, progress_report,
+    append_event, load_events, events_to_text
 )
 
 SNAPSHOT_DIR = os.path.join(SCRIPT_DIR, 'snapshots')
 SERVER_URL = 'http://localhost:8899'
+AGENT_ID = os.environ.get('MYTRELLO_AGENT_ID', 'mcp')
 
 mcp = FastMCP("mytrello")
 
@@ -64,7 +66,7 @@ def save_board(board):
     os.replace(tmp_path, latest_path)
     # Also persist a timestamped snapshot so MCP writes appear in history/diffs.
     try:
-        save_snapshot(board, source_file='mcp_write')
+        save_snapshot(board, source_file='mcp_write', author=AGENT_ID)
     except Exception:
         pass  # snapshot is best-effort; latest.json is the primary store
 
@@ -175,11 +177,14 @@ def add_card(list: str, title: str, label: str = "") -> str:
         'id': _new_id('card_mcp'),
         'title': title,
         'labels': [{'color': label, 'title': label}] if label else [],
-        'attachments': 0, 'cover_url': None, 'url': None
+        'attachments': 0, 'cover_url': None, 'url': None,
+        'author': AGENT_ID
     }
     lst['cards'].append(card)
     recount(board)
     save_board(board)
+    append_event(AGENT_ID, 'add_card', card_id=card['id'], card_title=title,
+                 list_name=lst['name'])
     push_to_browser(board, f'AI added card "{title}" to {lst["name"]}')
     return f"✅ Added '{title}' to '{lst['name']}'."
 
@@ -207,6 +212,9 @@ def move_card(title: str, to: str) -> str:
                          if not (c.get('id') == cid or (cid is None and c['title'] == ctitle))]
     target['cards'].append(card)
     save_board(board)
+    append_event(AGENT_ID, 'move_card', card_id=cid, card_title=card['title'],
+                 list_name=target['name'],
+                 details={'from': old_list['name'], 'to': target['name']})
     push_to_browser(board, f'AI moved "{card["title"]}" from {old_list["name"]} to {target["name"]}')
     return f"✅ Moved '{card['title']}' from '{old_list['name']}' → '{target['name']}'."
 
@@ -225,8 +233,11 @@ def rename_card(old_title: str, new_title: str) -> str:
     if not found:
         return f"❌ Card '{old_title}' not found."
     _, card = found
+    cid = card.get('id')
     card['title'] = new_title
     save_board(board)
+    append_event(AGENT_ID, 'rename_card', card_id=cid, card_title=new_title,
+                 details={'old_title': old_title, 'new_title': new_title})
     push_to_browser(board, f'AI renamed "{old_title}" → "{new_title}"')
     return f"✅ Renamed '{old_title}' → '{new_title}'."
 
@@ -250,6 +261,8 @@ def delete_card(title: str) -> str:
                    if not (c.get('id') == cid or (cid is None and c['title'] == ctitle))]
     recount(board)
     save_board(board)
+    append_event(AGENT_ID, 'delete_card', card_id=cid, card_title=card['title'],
+                 list_name=lst['name'])
     push_to_browser(board, f'AI deleted card "{card["title"]}"')
     return f"✅ Deleted '{card['title']}' from '{lst['name']}'."
 
@@ -268,6 +281,7 @@ def add_list(name: str) -> str:
     board['lists'].append({'name': name, 'cards': []})
     recount(board)
     save_board(board)
+    append_event(AGENT_ID, 'add_list', list_name=name)
     push_to_browser(board, f'AI added list "{name}"')
     return f"✅ Added list '{name}'."
 
@@ -287,6 +301,8 @@ def rename_list(old_name: str, new_name: str) -> str:
         return f"❌ List '{old_name}' not found."
     lst['name'] = new_name
     save_board(board)
+    append_event(AGENT_ID, 'rename_list', list_name=new_name,
+                 details={'old_name': old_name, 'new_name': new_name})
     push_to_browser(board, f'AI renamed list "{old_name}" → "{new_name}"')
     return f"✅ Renamed list '{old_name}' → '{new_name}'."
 
@@ -346,6 +362,42 @@ def get_progress_report() -> str:
     """Generate a full progress report across all snapshots — current state plus all changes over time."""
     snapshots = load_snapshots()
     return progress_report(snapshots)
+
+@mcp.tool()
+def get_my_activity(days: int = 7) -> str:
+    """Show what I (this AI agent) did recently — events I authored in the last N days.
+
+    Use to review your own contributions: cards added, moved, renamed, deleted.
+    Args:
+        days: Look back this many days (default 7).
+    """
+    from datetime import datetime as _dt, timedelta as _td
+    since = (_dt.now() - _td(days=days)).isoformat()
+    events = load_events(since_ts=since, agent_id=AGENT_ID)
+    if not events:
+        return f"No activity by agent '{AGENT_ID}' in the last {days} day(s)."
+    header = f"📋 My activity (agent='{AGENT_ID}', last {days} day(s), {len(events)} event(s)):"
+    return header + '\n' + events_to_text(events)
+
+@mcp.tool()
+def get_activity(days: int = 1, agent_id: str = "") -> str:
+    """Show recent activity across all agents (or filter to one).
+
+    Args:
+        days: Look back this many days (default 1).
+        agent_id: Optional filter — only events from this agent (e.g. 'mcp', 'daily_sync', 'push_cli').
+    """
+    from datetime import datetime as _dt, timedelta as _td
+    since = (_dt.now() - _td(days=days)).isoformat()
+    events = load_events(since_ts=since, agent_id=(agent_id or None))
+    if not events:
+        who = f"agent '{agent_id}'" if agent_id else 'any agent'
+        return f"No activity by {who} in the last {days} day(s)."
+    header = f"📋 Activity ({len(events)} event(s), last {days} day(s)"
+    if agent_id:
+        header += f", agent='{agent_id}'"
+    header += '):'
+    return header + '\n' + events_to_text(events)
 
 # ===== Scrum Events =====
 

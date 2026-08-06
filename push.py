@@ -24,6 +24,15 @@ SERVER = 'http://localhost:8899'
 
 # Optional bearer token auth (set MYTRELLO_TOKEN env var).
 _AUTH_TOKEN = os.environ.get('MYTRELLO_TOKEN')
+AGENT_ID = os.environ.get('MYTRELLO_AGENT_ID', 'push_cli')
+
+# Import event logger from tracker (best-effort; tracker is in same dir).
+_SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, _SCRIPT_DIR)
+try:
+    from tracker import append_event as _append_event
+except Exception:
+    _append_event = None
 
 
 def _auth_headers():
@@ -100,6 +109,15 @@ def cmd_status(args):
     print(r.text)
 
 
+def _emit(action, card_id=None, card_title=None, list_name=None, details=None):
+    if _append_event:
+        try:
+            _append_event(AGENT_ID, action, card_id=card_id, card_title=card_title,
+                          list_name=list_name, details=details)
+        except Exception:
+            pass
+
+
 def cmd_add_card(args):
     board = get_latest_board()
     if not board:
@@ -117,11 +135,13 @@ def cmd_add_card(args):
         'labels': [{'color': args.label, 'title': args.label}] if args.label else [],
         'attachments': 0,
         'cover_url': None,
-        'url': None
+        'url': None,
+        'author': AGENT_ID
     }
     lst['cards'].append(card)
     board['total_cards'] = sum(len(l['cards']) for l in board['lists'])
 
+    _emit('add_card', card_id=card['id'], card_title=args.title, list_name=lst['name'])
     result = push_update(board, f'Added card "{args.title}" to {lst["name"]}')
     print(f"✅ {result.get('message', 'Done')}: added '{args.title}' to '{lst['name']}'")
 
@@ -153,6 +173,9 @@ def cmd_move_card(args):
     _remove_card(old_list, card)
     target_list['cards'].append(card)
 
+    _emit('move_card', card_id=card.get('id'), card_title=card['title'],
+          list_name=target_list['name'],
+          details={'from': old_list['name'], 'to': target_list['name']})
     result = push_update(board, f'Moved "{card["title"]}" from {old_list["name"]} to {target_list["name"]}')
     print(f"✅ {result.get('message', 'Done')}: moved '{card['title']}' → '{target_list['name']}'")
 
@@ -172,6 +195,8 @@ def cmd_rename_card(args):
     old_name = card['title']
     card['title'] = args.new_title
 
+    _emit('rename_card', card_id=card.get('id'), card_title=args.new_title,
+          details={'old_title': old_name, 'new_title': args.new_title})
     result = push_update(board, f'Renamed "{old_name}" → "{args.new_title}"')
     print(f"✅ {result.get('message', 'Done')}: renamed '{old_name}' → '{args.new_title}'")
 
@@ -191,6 +216,7 @@ def cmd_delete_card(args):
     _remove_card(lst, card)
     board['total_cards'] = sum(len(l['cards']) for l in board['lists'])
 
+    _emit('delete_card', card_id=card.get('id'), card_title=card['title'], list_name=lst['name'])
     result = push_update(board, f'Deleted card "{card["title"]}"')
     print(f"✅ {result.get('message', 'Done')}: deleted '{card['title']}'")
 
@@ -208,6 +234,7 @@ def cmd_add_list(args):
     board['lists'].append({'name': args.name, 'cards': []})
     board['total_lists'] = len(board['lists'])
 
+    _emit('add_list', list_name=args.name)
     result = push_update(board, f'Added list "{args.name}"')
     print(f"✅ {result.get('message', 'Done')}: added list '{args.name}'")
 
@@ -226,6 +253,8 @@ def cmd_rename_list(args):
     old_name = lst['name']
     lst['name'] = args.new_name
 
+    _emit('rename_list', list_name=args.new_name,
+          details={'old_name': old_name, 'new_name': args.new_name})
     result = push_update(board, f'Renamed list "{old_name}" → "{args.new_name}"')
     print(f"✅ {result.get('message', 'Done')}: renamed list '{old_name}' → '{args.new_name}'")
 

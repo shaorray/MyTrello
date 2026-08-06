@@ -13,12 +13,14 @@ from datetime import datetime, timedelta
 
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, SCRIPT_DIR)
-from tracker import save_snapshot, load_snapshots, diff_snapshots, diff_to_text, board_to_text, get_latest_snapshot
+from tracker import (save_snapshot, load_snapshots, diff_snapshots, diff_to_text,
+                     board_to_text, get_latest_snapshot, append_event)
 
 MEMORY_DIR = os.path.expanduser("~/.openclaw/workspace/memory")
 SNAPSHOT_DIR = os.path.join(SCRIPT_DIR, 'snapshots')
 HINDSIGHT_URL = 'http://localhost:9077'
 HINDSIGHT_BANK = 'hermes-sr'
+AGENT_ID = os.environ.get('MYTRELLO_AGENT_ID', 'daily_sync')
 
 # ===== Hindsight API =====
 def hindsight_recall(query, limit=20):
@@ -316,6 +318,9 @@ def main():
                                     if not (c.get('id') == cid or (cid is None and c['title'] == ctitle))]
                     done_list['cards'].append(card)
                     moved_cards.append({'title': card['title'], 'from': lst['name']})
+                    append_event(AGENT_ID, 'move_card', card_id=cid, card_title=card['title'],
+                                 list_name=done_name,
+                                 details={'from': lst['name'], 'to': done_name})
                     print(f"   ✅ Moved: {card['title']} ({lst['name']} → Done)")
     
     # 6. Add new tasks → Next-up
@@ -328,10 +333,13 @@ def main():
                     'id': _new_id('card_daily'),
                     'title': keyword[:100],
                     'labels': [],
-                    'attachments': 0, 'cover_url': None, 'url': None
+                    'attachments': 0, 'cover_url': None, 'url': None,
+                    'author': AGENT_ID
                 }
                 nextup_list['cards'].append(card)
                 added_cards.append({'title': card['title'], 'list': 'Next-up'})
+                append_event(AGENT_ID, 'add_card', card_id=card['id'], card_title=card['title'],
+                             list_name='Next-up')
                 print(f"   ➕ Added: {card['title']} (→ Next-up)")
     
     # 7. Save and push if changes
