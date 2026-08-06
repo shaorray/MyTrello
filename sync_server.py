@@ -44,12 +44,74 @@ _AUTH_TOKEN = os.environ.get('MYTRELLO_TOKEN')
 # Maximum POST body size (bytes).
 MAX_BODY = 5 * 1024 * 1024
 
-# Pending updates queue for browser to pull (bounded; avoids lost updates
-# when multiple AI pushes arrive between browser polls). The browser pulls
-# one update per poll; the server returns the oldest first.
+# Pending updates queue for browser to pull.
+# Each entry: {update_id, timestamp, type, board, message, delivered_at}
+# - push  appends → delivered_at is None
+# - pull  returns the oldest undelivered (delivered_at None) OR oldest
+#         delivered-but-unacked (re-delivery). Marks delivered_at.
+# - ack   removes by update_id once the browser confirms it applied.
+# The queue persists to snapshots/pending.json so undelivered updates
+# survive a server restart.
 _pending_queue = collections.deque()
 _pending_lock = threading.Lock()
 MAX_PENDING = 50
+PENDING_PATH = os.path.join(SNAPSHOT_DIR, 'pending.json')
+
+# Delivery timeout: an update that was delivered but never acked is
+# re-delivered after this many seconds (so a crashed browser tab gets
+# another chance on next open). After 24h with no ack it's dropped.
+ACK_REDELIVER_SECONDS = 30
+ACK_EXPIRE_SECONDS = 24 * 60 * 60
+
+import uuid as _uuid
+
+
+def _persist_pending():
+    """Atomically write the pending queue to disk (best-effort)."""
+    try:
+        with _pending_lock:
+            snapshot = list(_pending_queue)
+        tmp = PENDING_PATH + '.tmp'
+        with open(tmp, 'w', encoding='utf-8') as f:
+            json.dump(snapshot, f, ensure_ascii=False)
+        os.replace(tmp, PENDING_PATH)
+    except Exception:
+        pass  # persistence is best-effort
+
+
+def _load_pending():
+    """Load the pending queue from disk on startup."""
+    if not os.path.exists(PENDING_PATH):
+        return
+    try:
+        with open(PENDING_PATH, 'r', encoding='utf-8') as f:
+            saved = json.load(f)
+        with _pending_lock:
+            _pending_queue.clear()
+            for item in saved[-MAX_PENDING:]:
+                _pending_queue.append(item)
+        print(f"   Loaded {len(_pending_queue)} pending update(s) from disk")
+    except (json.JSONDecodeError, OSError):
+        pass
+
+
+def _prune_expired(now_iso):
+    """Drop entries older than ACK_EXPIRE_SECONDS that were never acked."""
+    import time as _time
+    now_ts = _time.time()
+    kept = collections.deque()
+    dropped = 0
+    with _pending_lock:
+        for item in _pending_queue:
+            item_ts = _time.mktime(_time.strptime(item.get('timestamp', '')[:19], '%Y-%m-%dT%H:%M:%S')) if item.get('timestamp') else 0
+            if now_ts - item_ts > ACK_EXPIRE_SECONDS:
+                dropped += 1
+                continue
+            kept.append(item)
+        _pending_queue.clear()
+        _pending_queue.extend(kept)
+    if dropped:
+        print(f"   Dropped {dropped} expired pending update(s) (>24h unacked)")
 
 
 def _check_auth(headers):
@@ -138,21 +200,46 @@ class MyTrelloHandler(BaseHTTPRequestHandler):
                 return
             try:
                 update = {
+                    'update_id': _uuid.uuid4().hex,
                     'timestamp': datetime.now().isoformat(),
                     'type': data.get('type', 'full_board'),
                     'board': data.get('board'),
                     'message': data.get('message', ''),
+                    'delivered_at': None,
                 }
                 with _pending_lock:
                     _pending_queue.append(update)
-                    # Drop oldest if over capacity.
                     while len(_pending_queue) > MAX_PENDING:
                         _pending_queue.popleft()
-                print(f"\n📤 Push update queued for browser: {data.get('message', 'no message')} (queue depth: {len(_pending_queue)})")
-                _send_json(self, 200, {'status': 'ok', 'message': 'Update queued'})
+                _persist_pending()
+                print(f"\n📤 Push update queued for browser: {data.get('message', 'no message')} (id={update['update_id'][:8]}, queue depth: {len(_pending_queue)})")
+                _send_json(self, 200, {'status': 'ok', 'message': 'Update queued', 'update_id': update['update_id']})
             except Exception as e:
                 _send_json(self, 500, {'status': 'error', 'message': 'Push failed'})
                 print(f"   ⚠️  Push error: {e}")
+
+        elif parsed.path == '/api/ack':
+            data, err = _read_body(self)
+            if err:
+                _send_json(self, 400, {'status': 'error', 'message': err})
+                return
+            uid_ack = data.get('update_id')
+            if not uid_ack:
+                _send_json(self, 400, {'status': 'error', 'message': 'update_id required'})
+                return
+            with _pending_lock:
+                before = len(_pending_queue)
+                for i, item in enumerate(_pending_queue):
+                    if item.get('update_id') == uid_ack:
+                        del _pending_queue[i]
+                        break
+                removed = before - len(_pending_queue)
+            if removed:
+                _persist_pending()
+                print(f"\n✅ Update acked by browser: {uid_ack[:8]} (queue depth: {len(_pending_queue)})")
+                _send_json(self, 200, {'status': 'ok', 'message': 'Acked'})
+            else:
+                _send_json(self, 200, {'status': 'ok', 'message': 'Already acked or unknown'})
         else:
             _send_json(self, 404, {'status': 'error', 'message': 'Not found'})
 
@@ -160,11 +247,32 @@ class MyTrelloHandler(BaseHTTPRequestHandler):
         parsed = urlparse(self.path)
 
         if parsed.path == '/api/pull':
+            # Return the oldest update. Prefer one never delivered; if all
+            # pending have been delivered, re-deliver the oldest whose
+            # delivered_at is older than ACK_REDELIVER_SECONDS.
+            import time as _time
+            now_ts = _time.time()
+            update = None
             with _pending_lock:
-                update = _pending_queue.popleft() if _pending_queue else None
+                # First: oldest never-delivered
+                for i, item in enumerate(_pending_queue):
+                    if item.get('delivered_at') is None:
+                        update = item
+                        break
+                # Else: oldest delivered-but-unacked past re-deliver window
+                if update is None:
+                    for item in _pending_queue:
+                        da = item.get('delivered_at')
+                        if da and (now_ts - da) > ACK_REDELIVER_SECONDS:
+                            update = item
+                            break
+                if update is not None:
+                    update['delivered_at'] = now_ts
+                depth = len(_pending_queue)
+            _persist_pending()
             if update:
                 _send_json(self, 200, {'has_update': True, **update})
-                print(f"\n📥 Update delivered to browser (queue depth: {len(_pending_queue)})")
+                print(f"\n📥 Update delivered to browser: {update.get('update_id','?')[:8]} (queue depth: {depth})")
             else:
                 _send_json(self, 200, {'has_update': False})
 
@@ -233,11 +341,15 @@ def main():
     parser.add_argument('--port', type=int, default=8899, help='Port number')
     args = parser.parse_args()
 
+    # Restore undelivered pending updates from disk.
+    _load_pending()
+    _prune_expired(datetime.now().isoformat())
+
     server = ThreadingHTTPServer(('127.0.0.1', args.port), MyTrelloHandler)
     print(f"🚀 MyTrello server running on http://localhost:{args.port}")
     print(f"   Open http://localhost:{args.port}/index.html in your browser")
     print(f"   Snapshots saved to: {SNAPSHOT_DIR}")
-    print(f"   Endpoints: /snapshot, /api/pull, /api/push, /api/status, /api/diff, /api/config")
+    print(f"   Endpoints: /snapshot, /api/pull, /api/push, /api/ack, /api/status, /api/diff, /api/config")
     if _AUTH_TOKEN:
         print(f"   🔒 Bearer token auth enabled (MYTRELLO_TOKEN)")
     print("-" * 40)
@@ -246,6 +358,7 @@ def main():
         server.serve_forever()
     except KeyboardInterrupt:
         print("\n👋 Server stopped.")
+        _persist_pending()
         server.server_close()
 
 

@@ -1076,7 +1076,7 @@ function startPolling() {
 
 function applyRemoteUpdate(data) {
   const board = getCurrentBoard();
-  if (!board) return;
+  if (!board) return false;
 
   // Build a map of remote lists
   const remoteLists = data.board.lists || [];
@@ -1153,8 +1153,18 @@ function applyRemoteUpdate(data) {
   save();
   render();
 
+  // Acknowledge the update so the server removes it from the pending queue.
+  if (data.update_id) {
+    fetch('/api/ack', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ update_id: data.update_id })
+    }).catch(() => {});
+  }
+
   // Show notification
   showSyncResult('📥 Update from AI applied:\n' + (data.message || 'Board updated'));
+  return true;
 }
 
 // Start polling when page loads — do an immediate pull first, then start interval polling
