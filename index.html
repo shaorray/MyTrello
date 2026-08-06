@@ -632,6 +632,7 @@ body {
     <button class="header-btn" onclick="document.getElementById('importInput').click()">Import</button>
     <input type="file" id="importInput" accept=".json" style="display:none" onchange="importData(event)">
     <button class="header-btn" onclick="showArchive()">📦 Archive</button>
+    <button class="header-btn" onclick="showRolesConfig()">⚙️ Roles</button>
     <button class="header-btn" onclick="syncSnapshot()" id="syncBtn" style="background:var(--accent); border-color:var(--accent);">📸 Snapshot</button>
   </div>
 </div>
@@ -725,6 +726,23 @@ body {
   </div>
 </div>
 
+<!-- Scrum Roles config modal -->
+<div class="modal-overlay" id="rolesModal" onclick="if(event.target===this)this.classList.remove('active')">
+  <div class="modal" style="width:520px" onclick="event.stopPropagation()">
+    <div class="modal-header">
+      <h2>⚙️ Scrum List Roles</h2>
+      <button class="modal-close" onclick="document.getElementById('rolesModal').classList.remove('active')">×</button>
+    </div>
+    <div class="modal-body">
+      <div class="modal-main">
+        <p style="color:var(--text-light); font-size:13px; margin-bottom:12px;">Map Scrum roles (done, in_progress, on_hold, backlog, sprint) to your list names. One name per line per role. Leave a role empty to use the defaults. The AI uses these to find the right lists for Scrum tools.</p>
+        <div id="rolesConfigFields"></div>
+        <button class="btn btn-primary" style="margin-top:12px;" onclick="saveRolesConfig()">Save</button>
+      </div>
+    </div>
+  </div>
+</div>
+
 <!-- Context menu -->
 <div class="context-menu" id="contextMenu"></div>
 
@@ -772,6 +790,7 @@ function autoSyncToServer() {
     if (!board) return;
     const boardData = {
       board_name: board.name,
+      list_aliases: board.listAliases || {},
       total_lists: board.lists.length,
       total_cards: board.lists.reduce((s, l) => s + l.cards.length, 0),
       lists: board.lists.map(l => ({
@@ -971,6 +990,7 @@ function syncSnapshot() {
   // Build clean board data for tracker
   const boardData = {
     board_name: board.name,
+    list_aliases: board.listAliases || {},
     total_lists: board.lists.length,
     total_cards: board.lists.reduce((sum, l) => sum + l.cards.length, 0),
     lists: board.lists.map(l => ({
@@ -1241,6 +1261,44 @@ function importData(event) {
   };
   reader.readAsText(file);
   event.target.value = '';
+}
+
+// ===== Scrum Roles config =====
+const ROLE_KEYS = [
+  { key: 'done', label: 'Done / Completed' },
+  { key: 'in_progress', label: 'In Progress / Active' },
+  { key: 'on_hold', label: 'On Hold / Blocked' },
+  { key: 'backlog', label: 'Backlog / Next-up' },
+  { key: 'sprint', label: 'Current Sprint' },
+];
+
+function showRolesConfig() {
+  const board = getCurrentBoard();
+  if (!board) return;
+  if (!board.listAliases) board.listAliases = {};
+  const fields = document.getElementById('rolesConfigFields');
+  fields.innerHTML = ROLE_KEYS.map(r => {
+    const names = (board.listAliases[r.key] || []).join('\n');
+    return `<div style="margin-bottom:10px;">
+      <label style="font-size:13px; font-weight:600; display:block; margin-bottom:4px;">${r.label}</label>
+      <textarea data-role="${r.key}" style="width:100%; min-height:50px; padding:6px 10px; border:1px solid var(--border); border-radius:4px; background:var(--card-bg); color:var(--text); font-size:13px; font-family:inherit;" placeholder="(use defaults)">${escapeHtml(names)}</textarea>
+    </div>`;
+  }).join('');
+  document.getElementById('rolesModal').classList.add('active');
+}
+
+function saveRolesConfig() {
+  const board = getCurrentBoard();
+  if (!board) return;
+  if (!board.listAliases) board.listAliases = {};
+  document.querySelectorAll('#rolesConfigFields textarea').forEach(ta => {
+    const role = ta.dataset.role;
+    const names = ta.value.split('\n').map(s => s.trim()).filter(s => s.length > 0);
+    if (names.length > 0) board.listAliases[role] = names;
+    else delete board.listAliases[role];
+  });
+  save();
+  document.getElementById('rolesModal').classList.remove('active');
 }
 
 // ===== Archive =====

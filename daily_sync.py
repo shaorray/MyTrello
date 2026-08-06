@@ -14,7 +14,8 @@ from datetime import datetime, timedelta
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, SCRIPT_DIR)
 from tracker import (save_snapshot, load_snapshots, diff_snapshots, diff_to_text,
-                     board_to_text, get_latest_snapshot, append_event, normalize_board)
+                     board_to_text, get_latest_snapshot, append_event, normalize_board,
+                     find_list_by_role)
 
 MEMORY_DIR = os.path.expanduser("~/.openclaw/workspace/memory")
 SNAPSHOT_DIR = os.path.join(SCRIPT_DIR, 'snapshots')
@@ -302,7 +303,7 @@ def main():
     
     # 5. Match completed tasks → move to Done
     moved_cards = []
-    done_list = find_list(board, "Done")
+    done_list = find_list_by_role(board, "done") or find_list(board, "Done")
     if not done_list:
         print("   ⚠️  No 'Done' list found on board.")
     else:

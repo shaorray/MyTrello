@@ -27,8 +27,9 @@ sys.path.insert(0, SCRIPT_DIR)
 from tracker import (
     save_snapshot, load_snapshots, diff_snapshots,
     diff_to_text, board_to_text, get_latest_snapshot, progress_report,
-    append_event, load_events, events_to_text, normalize_board
+    append_event, load_events, events_to_text, normalize_board, find_list_by_role
 )
+from tracker import _DEFAULT_ALIASES
 
 SNAPSHOT_DIR = os.path.join(SCRIPT_DIR, 'snapshots')
 SERVER_URL = 'http://localhost:8899'
@@ -639,15 +640,22 @@ def sprint_planning(goal: str = "", sprint_name: str = "Current Sprint") -> str:
     if not board:
         return "❌ No board data."
     
-    sprint_list = find_list(board, sprint_name)
+    # Find the sprint list: use explicit name if given, else role lookup.
+    sprint_list = find_list(board, sprint_name) or find_list_by_role(board, 'sprint')
     if not sprint_list:
         return f"❌ Sprint list '{sprint_name}' not found. Available: {[l['name'] for l in board['lists']]}"
     
-    # Gather candidates from Next-up, Backlog, and similar lists
+    # Gather candidates from backlog-role lists
+    backlog_list = find_list_by_role(board, 'backlog')
     candidate_lists = []
+    if backlog_list and backlog_list['cards']:
+        candidate_lists.append(backlog_list)
+    # Also include any other backlog-ish lists not already counted
     for lst in board['lists']:
+        if lst is sprint_list or lst in candidate_lists:
+            continue
         name_lower = lst['name'].lower()
-        if any(kw in name_lower for kw in ['next', 'backlog', 'up', 'todo', 'to-do', 'to do']):
+        if any(kw in name_lower for kw in ['next', 'backlog', 'todo', 'to-do', 'to do']):
             if lst['cards']:
                 candidate_lists.append(lst)
     
@@ -705,10 +713,10 @@ def daily_scrum() -> str:
     lines.append("")
     
     # What's in progress
-    in_progress = find_list(board, 'In Progress')
-    current_sprint = find_list(board, 'Current Sprint')
-    on_hold = find_list(board, 'On Hold')
-    done = find_list(board, 'Done')
+    in_progress = find_list_by_role(board, 'in_progress')
+    current_sprint = find_list_by_role(board, 'sprint')
+    on_hold = find_list_by_role(board, 'on_hold')
+    done = find_list_by_role(board, 'done')
     
     lines.append("🔥 In Progress:")
     if in_progress and in_progress['cards']:
@@ -742,10 +750,16 @@ def daily_scrum() -> str:
     if len(snapshots) >= 2:
         diff = diff_snapshots(snapshots[-2], snapshots[-1])
         if diff.get('moved'):
+            # Match against the done-role aliases for flexible list naming.
+            done_names = set()
+            if done:
+                done_names.add(done['name'].lower())
+            for a in _DEFAULT_ALIASES.get('done', []):
+                done_names.add(a.lower())
             lines.append("✅ Completed since last check:")
             for m in diff['moved']:
-                if 'Done' in m.get('to', ''):
-                    lines.append(f"   • {m['title']} ({m['from']} → Done)")
+                if m.get('to', '').lower() in done_names:
+                    lines.append(f"   • {m['title']} ({m['from']} → {m['to']})")
             lines.append("")
     
     # Summary
@@ -772,10 +786,10 @@ def sprint_review() -> str:
         return "❌ No board data."
     
     snapshots = load_snapshots()
-    done = find_list(board, 'Done')
-    current_sprint = find_list(board, 'Current Sprint')
-    in_progress = find_list(board, 'In Progress')
-    on_hold = find_list(board, 'On Hold')
+    done = find_list_by_role(board, 'done')
+    current_sprint = find_list_by_role(board, 'sprint')
+    in_progress = find_list_by_role(board, 'in_progress')
+    on_hold = find_list_by_role(board, 'on_hold')
     
     lines = []
     lines.append(f"🎯 SPRINT REVIEW — {datetime.now().strftime('%Y-%m-%d')}")
@@ -848,9 +862,9 @@ def sprint_retrospective() -> str:
         return "❌ No board data."
     
     snapshots = load_snapshots()
-    done = find_list(board, 'Done')
-    on_hold = find_list(board, 'On Hold')
-    in_progress = find_list(board, 'In Progress')
+    done = find_list_by_role(board, 'done')
+    on_hold = find_list_by_role(board, 'on_hold')
+    in_progress = find_list_by_role(board, 'in_progress')
     improvements = find_list(board, 'Room for Improvement')
     
     lines = []

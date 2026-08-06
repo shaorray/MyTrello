@@ -337,6 +337,47 @@ def normalize_board(raw):
     return out
 
 
+# Default role→list-name aliases. Boards can override via
+# board['list_aliases'] = {'done': ['Done','✅ Done','Completed'], ...}
+# Roles: done, in_progress, on_hold, backlog, sprint
+_DEFAULT_ALIASES = {
+    'done': ['Done', 'Completed', '✅ Done', 'Finished'],
+    'in_progress': ['In Progress', 'Doing', 'WIP', 'Active'],
+    'on_hold': ['On Hold', 'Blocked', 'Paused', 'Waiting'],
+    'backlog': ['Next-up', 'Backlog', 'To Do', 'Todo', 'Up Next', 'Next Up'],
+    'sprint': ['Current Sprint', 'Sprint', 'This Sprint'],
+}
+
+
+def find_list_by_role(board, role):
+    """Find a list by Scrum role (done/in_progress/on_hold/backlog/sprint).
+
+    Checks board['list_aliases'][role] first (exact match, case-insensitive),
+    then falls back to _DEFAULT_ALIASES[role], then to a fuzzy substring
+    match on the role name itself. Returns the list dict or None.
+    """
+    aliases = []
+    if isinstance(board, dict):
+        custom = board.get('list_aliases')
+        if isinstance(custom, dict) and role in custom:
+            aliases = custom[role]
+    aliases = aliases or _DEFAULT_ALIASES.get(role, [role])
+    # Normalize
+    aliases_lower = [str(a).lower() for a in aliases]
+    lists = board.get('lists', []) if isinstance(board, dict) else []
+    # First pass: exact match against any alias
+    for lst in lists:
+        if lst.get('name', '').lower() in aliases_lower:
+            return lst
+    # Second pass: substring match against aliases
+    for lst in lists:
+        n = lst.get('name', '').lower()
+        for a in aliases_lower:
+            if a in n or n in a:
+                return lst
+    return None
+
+
 # ===== Diff Engine =====
 def diff_snapshots(old, new):
     """Compare two snapshots and return changes."""
