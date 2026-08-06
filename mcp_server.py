@@ -27,7 +27,7 @@ sys.path.insert(0, SCRIPT_DIR)
 from tracker import (
     save_snapshot, load_snapshots, diff_snapshots,
     diff_to_text, board_to_text, get_latest_snapshot, progress_report,
-    append_event, load_events, events_to_text
+    append_event, load_events, events_to_text, normalize_board
 )
 
 SNAPSHOT_DIR = os.path.join(SCRIPT_DIR, 'snapshots')
@@ -38,15 +38,15 @@ mcp = FastMCP("mytrello")
 
 # ===== Helpers =====
 def _load_board():
-    """Read the latest board state from disk (latest.json or latest snapshot)."""
+    """Read the latest board state from disk (latest.json or latest snapshot), normalized."""
     snap = get_latest_snapshot()
     if snap:
-        return snap['board']
+        return normalize_board(snap['board'])
     latest_path = os.path.join(SNAPSHOT_DIR, 'latest.json')
     if os.path.exists(latest_path):
         try:
             with open(latest_path, 'r', encoding='utf-8') as f:
-                return json.load(f)['board']
+                return normalize_board(json.load(f)['board'])
         except (json.JSONDecodeError, KeyError):
             return None
     return None

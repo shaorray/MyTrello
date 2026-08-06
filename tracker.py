@@ -114,7 +114,7 @@ def save_snapshot(board, source_file=None, author=None):
         'datetime': datetime.now().isoformat(),
         'source_file': source_file,
         'author': author,
-        'board': board
+        'board': normalize_board(board) or board
     }
     
     # Avoid same-second filename collisions by appending a counter suffix if needed.
@@ -256,6 +256,84 @@ def events_to_text(events):
             parts.append(d)
         lines.append(' '.join(parts))
     return '\n'.join(lines)
+
+# ===== Schema Normalization =====
+# Producers (browser, extract_trello, mcp, push, daily_sync) emit slightly
+# different board shapes. normalize_board backfills defaults so every
+# consumer can rely on card fields existing — no more defensive .get().
+
+_CARD_DEFAULTS = {
+    'id': None,
+    'title': '',
+    'desc': '',
+    'labels': [],
+    'due': '',
+    'priority': '',
+    'checklists': [],
+    'comments': [],
+    'attachments': 0,
+    'cover_url': None,
+    'url': None,
+    'author': '',
+}
+
+
+def normalize_card(raw):
+    """Return a card dict with all expected fields, backfilling defaults.
+    Preserves unknown fields (forward-compat) but coerces known ones.
+    """
+    if not isinstance(raw, dict):
+        return dict(_CARD_DEFAULTS)
+    c = dict(_CARD_DEFAULTS)
+    for k, default in _CARD_DEFAULTS.items():
+        if k in raw:
+            v = raw[k]
+            if k in ('labels', 'checklists', 'comments') and v is None:
+                v = []
+            c[k] = v if v is not None else default
+    # Keep any extra keys the producer emitted (forward-compat).
+    for k, v in raw.items():
+        if k not in c:
+            c[k] = v
+    return c
+
+
+def normalize_list(raw):
+    """Return a list dict with name + normalized cards."""
+    if not isinstance(raw, dict):
+        return {'name': '???', 'cards': []}
+    name = raw.get('name', raw.get('title', '???'))
+    cards = [normalize_card(c) for c in (raw.get('cards') or [])]
+    out = {'name': name, 'cards': cards}
+    # Preserve extras (e.g. color, card_count, id).
+    for k, v in raw.items():
+        if k not in out and k != 'cards':
+            out[k] = v
+    return out
+
+
+def normalize_board(raw):
+    """Return a board dict with the canonical shape.
+
+    Guarantees: top-level board_name, total_lists, total_cards, lists[] where
+    each list has name + cards[]; each card has id, title, desc, labels, due,
+    priority, checklists, comments, attachments, cover_url, url, author.
+    Unknown top-level keys are preserved (forward-compat).
+    Returns None if `raw` is not a dict or has no 'lists'.
+    """
+    if not isinstance(raw, dict):
+        return None
+    raw_lists = raw.get('lists')
+    if not isinstance(raw_lists, list):
+        return None
+    lists = [normalize_list(l) for l in raw_lists]
+    out = dict(raw)  # preserve unknown top-level keys
+    out['board_name'] = raw.get('board_name', 'Unknown Board')
+    out['total_lists'] = len(lists)
+    out['total_cards'] = sum(len(l['cards']) for l in lists)
+    out['lists'] = lists
+    return out
+
 
 # ===== Diff Engine =====
 def diff_snapshots(old, new):

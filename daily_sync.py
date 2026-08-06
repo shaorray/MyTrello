@@ -14,7 +14,7 @@ from datetime import datetime, timedelta
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, SCRIPT_DIR)
 from tracker import (save_snapshot, load_snapshots, diff_snapshots, diff_to_text,
-                     board_to_text, get_latest_snapshot, append_event)
+                     board_to_text, get_latest_snapshot, append_event, normalize_board)
 
 MEMORY_DIR = os.path.expanduser("~/.openclaw/workspace/memory")
 SNAPSHOT_DIR = os.path.join(SCRIPT_DIR, 'snapshots')
@@ -83,12 +83,12 @@ def get_recent_logs(days=1):
 def get_board():
     snap = get_latest_snapshot()
     if snap:
-        return snap['board']
+        return normalize_board(snap['board'])
     latest_path = os.path.join(SNAPSHOT_DIR, 'latest.json')
     if os.path.exists(latest_path):
         try:
             with open(latest_path, 'r', encoding='utf-8') as f:
-                return json.load(f)['board']
+                return normalize_board(json.load(f)['board'])
         except (json.JSONDecodeError, KeyError):
             return None
     return None
