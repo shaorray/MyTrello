@@ -1,0 +1,2034 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>MyTrello</title>
+<style>
+:root {
+  --bg: #1a1a2e;
+  --bg-gradient: linear-gradient(135deg, #0f0f1a 0%, #1a1a2e 50%, #16213e 100%);
+  --card-bg: #1e1e2e;
+  --card-shadow: 0 1px 3px rgba(0,0,0,0.4), 0 1px 2px rgba(0,0,0,0.3);
+  --card-hover-shadow: 0 4px 8px rgba(0,0,0,0.5), 0 2px 4px rgba(0,0,0,0.4);
+  --list-bg: #222234;
+  --list-header: #e0e0e0;
+  --accent: #5e72e4;
+  --accent-hover: #4e62d4;
+  --danger: #e74c3c;
+  --success: #2ecc71;
+  --text: #e0e0e0;
+  --text-light: #9999aa;
+  --border: #333350;
+  --radius: 8px;
+}
+
+* { margin: 0; padding: 0; box-sizing: border-box; }
+
+body {
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  background: var(--bg-gradient);
+  min-height: 100vh;
+  color: var(--text);
+  overflow-x: auto;
+}
+
+/* Header */
+.header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 20px;
+  background: rgba(0,0,0,0.4);
+  backdrop-filter: blur(10px);
+  color: #e0e0e0;
+  position: sticky;
+  top: 0;
+  z-index: 100;
+  border-bottom: 1px solid var(--border);
+}
+
+.header h1 {
+  font-size: 20px;
+  font-weight: 600;
+  letter-spacing: 0.5px;
+}
+
+.header-controls {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.header-controls select {
+  padding: 6px 12px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--list-bg);
+  color: var(--text);
+  font-size: 14px;
+  cursor: pointer;
+  outline: none;
+}
+
+.header-controls select option {
+  color: var(--text);
+  background: var(--list-bg);
+}
+
+.header-controls select optgroup {
+  color: var(--text);
+  font-weight: 600;
+  background: var(--list-bg);
+}
+
+.header-btn {
+  padding: 6px 14px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--list-bg);
+  color: var(--text);
+  font-size: 14px;
+  cursor: pointer;
+  transition: background 0.2s, border-color 0.2s;
+}
+
+.header-btn:hover { background: var(--accent); border-color: var(--accent); }
+
+.header-btn.danger:hover { background: var(--danger); border-color: var(--danger); }
+
+/* Board */
+.board {
+  display: flex;
+  gap: 12px;
+  padding: 20px;
+  align-items: flex-start;
+  min-height: calc(100vh - 56px);
+}
+
+/* List (Column) */
+.list {
+  background: var(--list-bg);
+  border-radius: var(--radius);
+  width: 280px;
+  min-width: 280px;
+  max-height: calc(100vh - 100px);
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+}
+
+.list-header {
+  padding: 10px 12px 6px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  cursor: grab;
+}
+
+.list-title {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--list-header);
+  flex: 1;
+  outline: none;
+  padding: 2px 4px;
+  border-radius: 4px;
+}
+
+.list-title:focus {
+  background: var(--card-bg);
+  box-shadow: 0 0 0 2px var(--accent);
+}
+
+.list-menu-btn {
+  background: none;
+  border: none;
+  cursor: pointer;
+  color: var(--text-light);
+  font-size: 18px;
+  padding: 2px 8px;
+  border-radius: 4px;
+  transition: background 0.2s;
+}
+
+.list-menu-btn:hover { background: rgba(255,255,255,0.1); }
+
+.list-cards {
+  padding: 4px 8px;
+  overflow-y: auto;
+  flex: 1;
+  min-height: 40px;
+}
+
+.list-cards::-webkit-scrollbar { width: 6px; }
+.list-cards::-webkit-scrollbar-thumb { background: rgba(0,0,0,0.2); border-radius: 3px; }
+
+.list-footer {
+  padding: 6px 8px 8px;
+}
+
+/* Card */
+.card {
+  background: var(--card-bg);
+  border-radius: 6px;
+  box-shadow: var(--card-shadow);
+  padding: 8px 12px;
+  margin-bottom: 6px;
+  cursor: grab;
+  transition: box-shadow 0.2s, transform 0.1s;
+  position: relative;
+  word-wrap: break-word;
+}
+
+.card:hover {
+  box-shadow: var(--card-hover-shadow);
+}
+
+.card.dragging {
+  opacity: 0.5;
+  transform: rotate(3deg);
+}
+
+.card-labels {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px;
+  margin-bottom: 4px;
+}
+
+.card-label {
+  font-size: 11px;
+  padding: 2px 8px;
+  border-radius: 12px;
+  color: white;
+  font-weight: 600;
+}
+
+.card-title {
+  font-size: 14px;
+  line-height: 1.4;
+  color: var(--text);
+}
+
+.card-desc-indicator {
+  font-size: 12px;
+  color: var(--text-light);
+  margin-top: 4px;
+}
+
+.card-badges {
+  display: flex;
+  gap: 6px;
+  margin-top: 4px;
+  flex-wrap: wrap;
+}
+
+.card-badge {
+  font-size: 11px;
+  padding: 1px 6px;
+  border-radius: 3px;
+  background: #2a2a3e;
+  color: var(--text-light);
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.card-badge.due-soon { background: #f2d600; color: var(--text); }
+.card-badge.overdue { background: var(--danger); color: white; }
+.card-badge.complete { background: var(--success); color: white; }
+
+.card-delete {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  background: none;
+  border: none;
+  cursor: pointer;
+  color: var(--text-light);
+  font-size: 14px;
+  opacity: 0;
+  transition: opacity 0.2s;
+  padding: 2px 4px;
+}
+
+.card:hover .card-delete { opacity: 1; }
+.card-delete:hover { color: var(--danger); }
+
+/* Add card */
+.add-card-btn {
+  width: 100%;
+  padding: 8px 10px;
+  background: none;
+  border: none;
+  color: var(--text-light);
+  font-size: 14px;
+  cursor: pointer;
+  text-align: left;
+  border-radius: 4px;
+  transition: background 0.2s;
+}
+
+.add-card-btn:hover { background: rgba(255,255,255,0.08); }
+
+.add-card-form {
+  padding: 6px 8px 8px;
+  display: none;
+}
+
+.add-card-form textarea {
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  font-size: 14px;
+  resize: none;
+  outline: none;
+  background: var(--card-bg);
+  color: var(--text);
+  box-shadow: 0 1px 3px rgba(0,0,0,0.3);
+  min-height: 60px;
+  font-family: inherit;
+}
+
+.add-card-form-actions {
+  display: flex;
+  gap: 6px;
+  margin-top: 6px;
+  align-items: center;
+}
+
+.btn {
+  padding: 6px 16px;
+  border: none;
+  border-radius: 4px;
+  font-size: 14px;
+  cursor: pointer;
+  font-weight: 500;
+  transition: background 0.2s;
+}
+
+.btn-primary { background: var(--accent); color: white; }
+.btn-primary:hover { background: var(--accent-hover); }
+
+.btn-cancel {
+  background: none;
+  color: var(--text-light);
+  font-size: 20px;
+  padding: 2px 8px;
+}
+
+.btn-cancel:hover { color: var(--danger); }
+
+/* Add list */
+.add-list {
+  width: 280px;
+  min-width: 280px;
+  flex-shrink: 0;
+}
+
+.add-list-btn {
+  width: 100%;
+  padding: 12px;
+  background: rgba(255,255,255,0.1);
+  border: 1px dashed var(--border);
+  border-radius: var(--radius);
+  color: var(--text-light);
+  font-size: 14px;
+  cursor: pointer;
+  transition: background 0.2s, border-color 0.2s;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.add-list-btn:hover { background: rgba(255,255,255,0.15); border-color: var(--accent); }
+
+.add-list-form {
+  background: var(--list-bg);
+  border-radius: var(--radius);
+  padding: 8px;
+  display: block;
+}
+
+.add-list-form input {
+  width: 100%;
+  padding: 8px 10px;
+  border: 2px solid var(--accent);
+  border-radius: 4px;
+  font-size: 14px;
+  outline: none;
+  background: var(--card-bg);
+  color: var(--text);
+}
+
+.add-list-form-actions {
+  display: flex;
+  gap: 6px;
+  margin-top: 6px;
+  align-items: center;
+}
+
+/* Drag indicators */
+.drop-indicator {
+  height: 3px;
+  background: var(--accent);
+  border-radius: 2px;
+  margin-bottom: 6px;
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+
+.drop-indicator.active { opacity: 1; }
+
+.list-drop-indicator {
+  width: 3px;
+  background: var(--accent);
+  border-radius: 2px;
+  align-self: stretch;
+  margin-right: -6px;
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+
+.list-drop-indicator.active { opacity: 1; }
+
+/* Modal */
+.modal-overlay {
+  position: fixed;
+  top: 0; left: 0; right: 0; bottom: 0;
+  background: rgba(0,0,0,0.5);
+  display: none;
+  align-items: center;
+  justify-content: center;
+  z-index: 200;
+}
+
+.modal-overlay.active { display: flex; }
+
+.modal {
+  background: var(--list-bg);
+  border-radius: 12px;
+  width: 600px;
+  max-width: 90vw;
+  max-height: 85vh;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--border);
+}
+
+.modal-header {
+  padding: 16px 20px;
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.modal-header h2 {
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.modal-close {
+  background: none;
+  border: none;
+  font-size: 24px;
+  cursor: pointer;
+  color: var(--text-light);
+  padding: 0 4px;
+}
+
+.modal-close:hover { color: var(--danger); }
+
+.modal-body {
+  padding: 20px;
+  display: flex;
+  gap: 20px;
+}
+
+.modal-main { flex: 1; }
+
+.modal-sidebar {
+  width: 180px;
+  flex-shrink: 0;
+}
+
+.modal-section { margin-bottom: 20px; }
+
+.modal-section h3 {
+  font-size: 12px;
+  text-transform: uppercase;
+  color: var(--text-light);
+  margin-bottom: 8px;
+  font-weight: 600;
+}
+
+.modal-section input[type="text"],
+.modal-section textarea {
+  width: 100%;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  font-size: 14px;
+  outline: none;
+  font-family: inherit;
+  transition: border-color 0.2s;
+  background: var(--card-bg);
+  color: var(--text);
+}
+
+.modal-section input[type="text"]:focus,
+.modal-section textarea:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+
+.modal-section textarea { min-height: 80px; resize: vertical; }
+
+.label-picker {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.label-chip {
+  padding: 4px 10px;
+  border-radius: 12px;
+  font-size: 12px;
+  color: white;
+  cursor: pointer;
+  font-weight: 600;
+  opacity: 0.6;
+  transition: opacity 0.2s, transform 0.1s;
+}
+
+.label-chip:hover { transform: scale(1.05); }
+.label-chip.selected { opacity: 1; box-shadow: 0 0 0 2px var(--text); }
+
+.modal-sidebar-btn {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 8px 12px;
+  background: var(--card-bg);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  font-size: 14px;
+  cursor: pointer;
+  color: var(--text);
+  margin-bottom: 4px;
+  transition: background 0.2s, border-color 0.2s;
+}
+
+.modal-sidebar-btn:hover { background: var(--accent); border-color: var(--accent); }
+
+.modal-sidebar-btn.danger { color: var(--danger); }
+.modal-sidebar-btn.danger:hover { background: var(--danger); border-color: var(--danger); color: white; }
+
+/* Label colors */
+.label-red { background: #eb5a46; }
+.label-orange { background: #ff9f1a; }
+.label-yellow { background: #f2d600; }
+.label-green { background: #61bd4f; }
+.label-blue { background: #0079bf; }
+.label-purple { background: #c377e0; }
+.label-pink { background: #ff78cb; }
+.label-sky { background: #00c2e0; }
+.label-black { background: #344563; }
+
+/* Empty state */
+.empty-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: 60vh;
+  color: var(--text-light);
+  text-align: center;
+  width: 100%;
+}
+
+.empty-state h2 { font-size: 24px; margin-bottom: 8px; }
+.empty-state p { font-size: 16px; margin-bottom: 16px; }
+
+/* Context menu */
+.context-menu {
+  position: fixed;
+  background: var(--list-bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: 0 4px 12px rgba(0,0,0,0.5);
+  z-index: 300;
+  display: none;
+  min-width: 180px;
+  overflow: hidden;
+}
+
+.context-menu.active { display: block; }
+
+.context-menu-item {
+  padding: 8px 16px;
+  font-size: 14px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  transition: background 0.15s;
+}
+
+.context-menu-item:hover { background: var(--card-bg); }
+.context-menu-item.danger { color: var(--danger); }
+.context-menu-item.danger:hover { background: rgba(231,76,60,0.15); }
+
+.context-menu-divider {
+  height: 1px;
+  background: var(--border);
+  margin: 4px 0;
+}
+
+/* Color picker for lists */
+.color-swatches {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.color-swatch {
+  width: 28px;
+  height: 28px;
+  border-radius: 4px;
+  cursor: pointer;
+  border: 2px solid var(--border);
+  transition: border-color 0.2s, transform 0.1s;
+}
+
+.color-swatch:hover { transform: scale(1.1); }
+.color-swatch.selected { border-color: var(--text); }
+
+/* Responsive */
+@media (max-width: 768px) {
+  .header h1 { font-size: 16px; }
+  .board { padding: 12px; gap: 8px; }
+  .list, .add-list { width: 260px; min-width: 260px; }
+  .modal-body { flex-direction: column; }
+  .modal-sidebar { width: 100%; }
+}
+</style>
+</head>
+<body>
+
+<div class="header">
+  <h1>📋 <span id="boardTitle" contenteditable="true" style="outline:none; padding:2px 6px; border-radius:4px; border:2px solid transparent;" onfocus="this.style.borderColor='var(--accent)'" onblur="this.style.borderColor='transparent'; renameBoard(this.textContent)">Agile Board Template</span></h1>
+  <div class="header-controls">
+    <select id="boardSelect"></select>
+    <button class="header-btn" onclick="showCreateBoard()">+ Board</button>
+    <button class="header-btn" onclick="exportData()">Export</button>
+    <button class="header-btn" onclick="document.getElementById('importInput').click()">Import</button>
+    <input type="file" id="importInput" accept=".json" style="display:none" onchange="importData(event)">
+    <button class="header-btn" onclick="showArchive()">📦 Archive</button>
+    <button class="header-btn" onclick="syncSnapshot()" id="syncBtn" style="background:var(--accent); border-color:var(--accent);">📸 Snapshot</button>
+  </div>
+</div>
+
+<div class="board" id="board"></div>
+
+<!-- Card modal -->
+<div class="modal-overlay" id="cardModal" onclick="closeModal(event)">
+  <div class="modal" onclick="event.stopPropagation()">
+    <div class="modal-header">
+      <div style="flex:1">
+        <div style="font-size:12px; color:var(--text-light); margin-bottom:4px;" id="modalListLabel">List</div>
+        <h2 id="modalCardTitle" contenteditable="true" style="outline:none; padding:2px 6px; border-radius:4px; border:2px solid transparent;" onfocus="this.style.borderColor='var(--accent)'" onblur="this.style.borderColor='transparent'; saveCardField('title', this.textContent)">Card</h2>
+      </div>
+      <button class="modal-close" onclick="closeModal()">×</button>
+    </div>
+    <div class="modal-body">
+      <div class="modal-main">
+        <div id="modalBadges" style="display:flex; gap:6px; flex-wrap:wrap; margin-bottom:16px;"></div>
+        <div class="modal-section">
+          <h3>📝 Description</h3>
+          <textarea id="modalDesc" placeholder="Add a more detailed description..." onblur="saveCardField('desc', this.value)"></textarea>
+        </div>
+        <div class="modal-section">
+          <h3>☑ Checklist</h3>
+          <div id="modalChecklists"></div>
+          <button class="modal-sidebar-btn" style="margin-top:8px; width:auto; display:inline-flex;" onclick="addChecklist()">+ Add checklist</button>
+        </div>
+      </div>
+      <div class="modal-sidebar">
+        <div class="modal-section">
+          <h3>Labels</h3>
+          <div class="label-picker" id="labelPicker"></div>
+        </div>
+        <div class="modal-section">
+          <h3>Due Date</h3>
+          <input type="date" id="modalDueDate" onchange="saveCardField('due', this.value)" style="width:100%; padding:6px 10px; border:1px solid var(--border); border-radius:4px; font-size:14px; outline:none; background:var(--card-bg); color:var(--text); color-scheme:dark;">
+        </div>
+        <div class="modal-section">
+          <h3>Priority</h3>
+          <select id="modalPriority" onchange="saveCardField('priority', this.value)" style="width:100%; padding:6px 10px; border:1px solid var(--border); border-radius:4px; font-size:14px; outline:none; background:var(--card-bg); color:var(--text);">
+            <option value="">None</option>
+            <option value="low">🟢 Low</option>
+            <option value="medium">🟡 Medium</option>
+            <option value="high">🔴 High</option>
+            <option value="urgent">🚨 Urgent</option>
+          </select>
+        </div>
+        <button class="modal-sidebar-btn" onclick="toggleArchiveCurrent()">📦 Archive Card</button>
+        <button class="modal-sidebar-btn danger" onclick="deleteCurrentCard()">🗑 Delete Card</button>
+        <div style="height:8px"></div>
+        <button class="modal-sidebar-btn" onclick="addChecklist()">☑ Add Checklist</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Create board modal -->
+<div class="modal-overlay" id="boardModal" onclick="closeBoardModal(event)">
+  <div class="modal" style="width:400px" onclick="event.stopPropagation()">
+    <div class="modal-header">
+      <h2>Create Board</h2>
+      <button class="modal-close" onclick="closeBoardModal()">×</button>
+    </div>
+    <div class="modal-body">
+      <div class="modal-main">
+        <div class="modal-section">
+          <h3>Board Name</h3>
+          <input type="text" id="newBoardName" placeholder="e.g. My Project" style="width:100%" onkeypress="if(event.key==='Enter')createBoard()">
+        </div>
+        <button class="btn btn-primary" onclick="createBoard()">Create</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Archive modal -->
+<div class="modal-overlay" id="archiveModal" onclick="closeArchiveModal(event)">
+  <div class="modal" style="width:500px" onclick="event.stopPropagation()">
+    <div class="modal-header">
+      <h2>📦 Archived Items</h2>
+      <button class="modal-close" onclick="closeArchiveModal()">×</button>
+    </div>
+    <div class="modal-body">
+      <div class="modal-main" id="archiveContent"></div>
+    </div>
+  </div>
+</div>
+
+<!-- Context menu -->
+<div class="context-menu" id="contextMenu"></div>
+
+<script>
+// ===== State =====
+let state = {
+  boards: {},
+  currentBoardId: null,
+  archived: []
+};
+
+const LABELS = [
+  { id: 'red', name: 'Important', class: 'label-red' },
+  { id: 'orange', name: 'TODO', class: 'label-orange' },
+  { id: 'yellow', name: 'Waiting', class: 'label-yellow' },
+  { id: 'green', name: 'Done', class: 'label-green' },
+  { id: 'blue', name: 'Info', class: 'label-blue' },
+  { id: 'purple', name: 'Idea', class: 'label-purple' },
+  { id: 'pink', name: 'Review', class: 'label-pink' },
+  { id: 'sky', name: 'In Progress', class: 'label-sky' },
+  { id: 'black', name: 'Blocked', class: 'label-black' },
+];
+
+const LIST_COLORS = ['#222234','#3a2a2a','#3a3a2a','#3a3a1a','#1a3a2a','#1a2a3a','#2a2a3a','#3a2a3a','#3a1a2a'];
+
+let dragData = null;
+let currentCardId = null;
+let currentListId = null;
+
+// ===== Persistence =====
+function save() {
+  localStorage.setItem('myTrello', JSON.stringify(state));
+  autoSyncToServer(); // Auto-push browser state to server so MCP can see it
+}
+
+// Debounced auto-sync — sends current board to server without showing UI alerts
+let _autoSyncTimer = null;
+let _autoSyncReady = false; // Don't auto-sync until we've checked for remote updates
+
+function autoSyncToServer() {
+  if (!_autoSyncReady) return; // Skip until initial pull completes
+  if (_autoSyncTimer) clearTimeout(_autoSyncTimer);
+  _autoSyncTimer = setTimeout(() => {
+    const board = getCurrentBoard();
+    if (!board) return;
+    const boardData = {
+      board_name: board.name,
+      total_lists: board.lists.length,
+      total_cards: board.lists.reduce((s, l) => s + l.cards.length, 0),
+      lists: board.lists.map(l => ({
+        name: l.title,
+        cards: l.cards.map(c => ({
+          id: c.id,
+          title: c.title,
+          desc: c.desc || '',
+          labels: (c.labels || []).map(id => {
+            const lbl = LABELS.find(x => x.id === id);
+            return { color: lbl ? lbl.color : id, title: lbl ? lbl.name : id };
+          }),
+          attachments: 0,
+          cover_url: null,
+          url: null
+        }))
+      }))
+    };
+    fetch('/snapshot', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(boardData)
+    }).catch(() => {}); // Silent — don't disrupt user on failure
+  }, 1500); // 1.5s debounce so rapid edits don't spam the server
+}
+
+const TRELLO_VERSION = 'agile-trello-v3';
+
+function load() {
+  const data = localStorage.getItem('myTrello');
+  const storedVersion = localStorage.getItem('myTrello_version');
+  if (data && storedVersion === TRELLO_VERSION) {
+    state = JSON.parse(data);
+    if (!state.archived) state.archived = [];
+  } else {
+    // Seed with exact Trello Agile Board Template (https://trello.com/b/DnZvFigA)
+    const id = 'board_' + Date.now();
+    const t = Date.now();
+    state.boards[id] = {
+      id,
+      name: 'Agile Board Template | Trello',
+      lists: [
+        // Done
+        { id: 'list_' + t + '_0', title: 'Done', color: '#1a3a2a', cards: [
+          { id: 'card_d1', title: 'Review Tech partner pages', desc: '', labels: ['purple'], due: '', priority: '', checklists: [] },
+          { id: 'card_d2', title: 'Make sure sponsors are indicated for Tech Talk', desc: '', labels: [], due: '', priority: '', checklists: [] },
+          { id: 'card_d3', title: 'Top 10 Trends list - Forbes', desc: '', labels: ['green'], due: '', priority: '', checklists: [] },
+          { id: 'card_d4', title: 'TBC Webinar: Ship Now, Not Later', desc: '', labels: [], due: '', priority: '', checklists: [] },
+          { id: 'card_d5', title: '1:1 Nancy', desc: '', labels: ['pink'], due: '', priority: '', checklists: [] },
+          { id: 'card_d6', title: 'Lead Gen Mandrill stats', desc: '', labels: [], due: '', priority: '', checklists: [] },
+        ]},
+        // Current Sprint
+        { id: 'list_' + t + '_1', title: 'Current Sprint', color: '#1a2a3a', cards: [
+          { id: 'card_s1', title: 'Going live with server deployment', desc: '', labels: ['sky','green'], due: '', priority: '', checklists: [] },
+          { id: 'card_s2', title: 'Google Adwords list of referrers', desc: '', labels: [], due: '', priority: '', checklists: [] },
+          { id: 'card_s3', title: 'Q3 Webinar Content Planning', desc: '', labels: [], due: '', priority: '', checklists: [] },
+          { id: 'card_s4', title: 'IT Solutions page', desc: '', labels: [], due: '', priority: '', checklists: [] },
+          { id: 'card_s5', title: 'Email campaign - February', desc: '', labels: ['purple'], due: '', priority: '', checklists: [] },
+        ]},
+        // In Progress
+        { id: 'list_' + t + '_2', title: 'In Progress', color: '#3a3a2a', cards: [
+          { id: 'card_p1', title: 'Android App new landing page', desc: '', labels: ['orange'], due: '', priority: '', checklists: [] },
+          { id: 'card_p2', title: 'Analytics', desc: '', labels: [], due: '', priority: '', checklists: [] },
+          { id: 'card_p3', title: 'Branding guidelines', desc: '', labels: ['orange','blue'], due: '', priority: '', checklists: [] },
+        ]},
+        // On Hold
+        { id: 'list_' + t + '_3', title: 'On Hold', color: '#3a3a1a', cards: [
+          { id: 'card_h1', title: 'CSS Rules', desc: '', labels: ['blue'], due: '', priority: '', checklists: [] },
+          { id: 'card_h2', title: 'Retail order', desc: '', labels: ['pink'], due: '', priority: '', checklists: [] },
+          { id: 'card_h3', title: 'Mobile UI reboot', desc: '', labels: [], due: '', priority: '', checklists: [] },
+          { id: 'card_h4', title: 'Google Analytics data - Q1', desc: '', labels: [], due: '', priority: '', checklists: [] },
+        ]},
+        // Next-up
+        { id: 'list_' + t + '_4', title: 'Next-up', color: '#222234', cards: [
+          { id: 'card_n1', title: 'Data Analytics podcast', desc: '', labels: [], due: '', priority: '', checklists: [] },
+          { id: 'card_n2', title: 'PR Firm outreach', desc: '', labels: [], due: '', priority: '', checklists: [] },
+          { id: 'card_n3', title: 'List of vendors for banquets', desc: '', labels: [], due: '', priority: '', checklists: [] },
+          { id: 'card_n4', title: 'Google Adwords best practices', desc: '', labels: [], due: '', priority: '', checklists: [] },
+        ]},
+        // Questions
+        { id: 'list_' + t + '_5', title: 'Questions', color: '#2a2a3a', cards: [
+          { id: 'card_q1', title: 'How do you adjust the canvas size in Illustrator?', desc: '', labels: [], due: '', priority: '', checklists: [] },
+          { id: 'card_q2', title: 'Does Screenhero have a trial period?', desc: '', labels: [], due: '', priority: '', checklists: [] },
+          { id: 'card_q3', title: 'When does the new subway fare hike increase - before or after remote week?', desc: '', labels: [], due: '', priority: '', checklists: [] },
+        ]},
+        // Marketing Ideas - Icebox
+        { id: 'list_' + t + '_6', title: 'Marketing Ideas - Icebox', color: '#222234', cards: [] },
+        // Junk Drawer
+        { id: 'list_' + t + '_7', title: 'Junk Drawer', color: '#222234', cards: [] },
+        // Room for Improvement
+        { id: 'list_' + t + '_8', title: 'Room for Improvement', color: '#222234', cards: [] },
+        // Content Ideas
+        { id: 'list_' + t + '_9', title: 'Content Ideas', color: '#222234', cards: [] },
+        // Awesome Things - WINS!
+        { id: 'list_' + t + '_10', title: 'Awesome Things - WINS!', color: '#222234', cards: [] },
+        // Would Love to Do - Manifest
+        { id: 'list_' + t + '_11', title: 'Would Love to Do - Manifest', color: '#222234', cards: [] },
+        // Resources
+        { id: 'list_' + t + '_12', title: 'Resources', color: '#222234', cards: [] },
+      ]
+    };
+    state.currentBoardId = id;
+    save();
+    localStorage.setItem('myTrello_version', TRELLO_VERSION);
+  }
+}
+
+// ===== Utils =====
+function uid(prefix) { return prefix + '_' + Date.now() + '_' + Math.random().toString(36).substr(2,6); }
+
+function escapeHtml(s) {
+  const d = document.createElement('div');
+  d.textContent = s || '';
+  return d.innerHTML;
+}
+
+// ===== Board =====
+function renderBoardSelect() {
+  const sel = document.getElementById('boardSelect');
+  sel.innerHTML = '';
+  const boards = Object.values(state.boards).sort((a,b) => a.name.localeCompare(b.name));
+  if (boards.length === 0) {
+    sel.innerHTML = '<option value="">No boards</option>';
+    return;
+  }
+  const optgroup = document.createElement('optgroup');
+  optgroup.label = 'Boards';
+  boards.forEach(b => {
+    const opt = document.createElement('option');
+    opt.value = b.id;
+    opt.textContent = b.name;
+    if (b.id === state.currentBoardId) opt.selected = true;
+    optgroup.appendChild(opt);
+  });
+  sel.appendChild(optgroup);
+  sel.onchange = () => { state.currentBoardId = sel.value; save(); render(); };
+}
+
+function getCurrentBoard() {
+  return state.boards[state.currentBoardId];
+}
+
+function renameBoard(newName) {
+  const board = getCurrentBoard();
+  if (board) {
+    board.name = newName.trim() || board.name;
+    save();
+    renderBoardSelect(); // Update dropdown
+  }
+}
+
+function showCreateBoard() {
+  document.getElementById('newBoardName').value = '';
+  document.getElementById('boardModal').classList.add('active');
+  document.getElementById('newBoardName').focus();
+}
+
+function closeBoardModal(event) {
+  if (event && event.target !== document.getElementById('boardModal')) return;
+  document.getElementById('boardModal').classList.remove('active');
+}
+
+function createBoard() {
+  const name = document.getElementById('newBoardName').value.trim();
+  if (!name) return;
+  const id = uid('board');
+  state.boards[id] = { id, name, lists: [] };
+  state.currentBoardId = id;
+  save();
+  closeBoardModal();
+  render();
+}
+
+function exportData() {
+  const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = 'mytrello_' + new Date().toISOString().slice(0,10) + '.json';
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+// ===== Sync Snapshot to Tracker =====
+function syncSnapshot() {
+  const btn = document.getElementById('syncBtn');
+  const board = getCurrentBoard();
+  if (!board) {
+    alert('No board selected.');
+    return;
+  }
+
+  // Build clean board data for tracker
+  const boardData = {
+    board_name: board.name,
+    total_lists: board.lists.length,
+    total_cards: board.lists.reduce((sum, l) => sum + l.cards.length, 0),
+    lists: board.lists.map(l => ({
+      name: l.title,
+      cards: l.cards.map(c => ({
+        id: c.id,
+        title: c.title,
+        labels: (c.labels || []).map(lid => {
+          const label = LABELS.find(lb => lb.id === lid);
+          return label ? { color: label.id, title: label.name } : { color: lid, title: lid };
+        }),
+        attachments: 0,
+        cover_url: null,
+        url: null
+      }))
+    }))
+  };
+
+  btn.textContent = '⏳ Syncing...';
+  btn.disabled = true;
+
+  fetch('/snapshot', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(boardData)
+  })
+  .then(r => r.json())
+  .then(data => {
+    if (data.status === 'ok') {
+      btn.textContent = '✅ Synced!';
+      let msg = `Snapshot saved: ${data.timestamp}\n${data.total_lists} lists | ${data.total_cards} cards`;
+      if (data.diff && data.diff.trim()) {
+        msg += '\n\n' + data.diff;
+      }
+      // Show diff in a modal-like alert
+      showSyncResult(msg);
+      setTimeout(() => { btn.textContent = '📸 Snapshot'; btn.disabled = false; }, 2000);
+    } else {
+      throw new Error(data.message || 'Unknown error');
+    }
+  })
+  .catch(err => {
+    btn.textContent = '❌ Failed';
+    // Fallback: download as file
+    const blob = new Blob([JSON.stringify(boardData, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'snapshot_' + new Date().toISOString().replace(/[:.]/g,'-').slice(0,19) + '.json';
+    a.click();
+    URL.revokeObjectURL(url);
+    setTimeout(() => { btn.textContent = '📸 Snapshot'; btn.disabled = false; }, 2000);
+    alert('Server not running. Downloaded snapshot file instead.\nPlace it in snapshots/ folder manually.\nError: ' + err.message);
+  });
+}
+
+function showSyncResult(message) {
+  // Create a temporary modal to show the diff result
+  let modal = document.getElementById('syncResultModal');
+  if (!modal) {
+    modal = document.createElement('div');
+    modal.id = 'syncResultModal';
+    modal.className = 'modal-overlay active';
+    modal.style.zIndex = '300';
+    modal.innerHTML = `
+      <div class="modal" style="width:500px;" onclick="event.stopPropagation()">
+        <div class="modal-header">
+          <h2>📸 Snapshot Result</h2>
+          <button class="modal-close" onclick="document.getElementById('syncResultModal').remove()">×</button>
+        </div>
+        <div class="modal-body">
+          <div class="modal-main">
+            <pre style="white-space:pre-wrap; font-family:inherit; font-size:13px; line-height:1.6; color:var(--text);">${message}</pre>
+          </div>
+        </div>
+      </div>
+    `;
+    modal.addEventListener('click', (e) => {
+      if (e.target === modal) modal.remove();
+    });
+    document.body.appendChild(modal);
+  } else {
+    modal.querySelector('pre').textContent = message;
+    modal.classList.add('active');
+  }
+}
+
+// ===== Poll for AI updates =====
+let pollTimer = null;
+
+function startPolling() {
+  if (pollTimer) return;
+  pollTimer = setInterval(() => {
+    fetch('/api/pull')
+      .then(r => r.json())
+      .then(data => {
+        if (data.has_update && data.board) {
+          applyRemoteUpdate(data);
+        }
+      })
+      .catch(() => {});
+  }, 3000); // Poll every 3s
+}
+
+function applyRemoteUpdate(data) {
+  const board = getCurrentBoard();
+  if (!board) return;
+
+  // Build a map of remote lists
+  const remoteLists = data.board.lists || [];
+
+  // Merge: update existing lists, add new ones
+  remoteLists.forEach(remoteList => {
+    let localList = board.lists.find(l => l.title === remoteList.name);
+    if (!localList) {
+      // New list — add it
+      localList = {
+        id: uid('list'),
+        title: remoteList.name,
+        color: '#222234',
+        cards: []
+      };
+      board.lists.push(localList);
+    }
+
+    // Sync cards — MERGE: update existing cards by ID or title match, keep local-only cards
+    // For full_board push: replace cards but preserve local fields not in remote
+    // For card_update push: only update specified fields on matching cards
+    remoteList.cards = remoteList.cards || [];
+    
+    if (data.type === 'card_update') {
+      // Targeted update: only modify specified fields on matching cards
+      remoteList.cards.forEach(rc => {
+        const existing = localList.cards.find(lc =>
+          (rc.id && lc.id === rc.id) || lc.title.toLowerCase() === rc.title.toLowerCase()
+        );
+        if (existing) {
+          // Only update fields that are explicitly provided in the remote card
+          if (rc.desc !== undefined) existing.desc = rc.desc;
+          if (rc.title !== undefined) existing.title = rc.title;
+          if (rc.labels !== undefined) existing.labels = (rc.labels || []).map(l => l.color);
+          if (rc.due !== undefined) existing.due = rc.due;
+          if (rc.priority !== undefined) existing.priority = rc.priority;
+          if (rc.checklists !== undefined) existing.checklists = rc.checklists;
+        }
+      });
+    } else {
+      // Full board push: replace cards but preserve local-only fields
+      const remoteCardIds = new Set(remoteList.cards.map(rc => rc.id || rc.title));
+      const remoteCardTitles = new Set(remoteList.cards.map(rc => rc.title.toLowerCase()));
+      const localOnlyCards = localList.cards.filter(lc =>
+        !remoteCardIds.has(lc.id) && !remoteCardTitles.has(lc.title.toLowerCase())
+      );
+      const remoteCards = remoteList.cards.map(rc => {
+        const existing = localList.cards.find(lc =>
+          (rc.id && lc.id === rc.id) || lc.title.toLowerCase() === rc.title.toLowerCase()
+        );
+        return {
+          id: rc.id || (existing ? existing.id : uid('card')),
+          title: rc.title,
+          desc: rc.desc || (existing ? existing.desc : ''),
+          labels: (rc.labels || []).map(l => l.color),
+          due: existing ? existing.due : '',
+          priority: existing ? existing.priority : '',
+          checklists: existing ? existing.checklists : []
+        };
+      });
+      localList.cards = [...remoteCards, ...localOnlyCards];
+    }
+  });
+
+  // Remove lists that are not in remote (unless they have local-only cards — keep those)
+  // For safety, we only remove empty lists that aren't in remote
+  board.lists = board.lists.filter(l => {
+    const isInRemote = remoteLists.some(rl => rl.name === l.title);
+    if (isInRemote) return true;
+    // Keep local-only lists that have cards (user may have added them)
+    return l.cards.length > 0;
+  });
+
+  save();
+  render();
+
+  // Show notification
+  showSyncResult('📥 Update from AI applied:\n' + (data.message || 'Board updated'));
+}
+
+// Start polling when page loads — do an immediate pull first, then start interval polling
+function initialPull() {
+  fetch('/api/pull')
+    .then(r => r.json())
+    .then(data => {
+      if (data.has_update && data.board) {
+        applyRemoteUpdate(data);
+      }
+      _autoSyncReady = true; // Enable auto-sync after initial pull
+    })
+    .catch(() => { _autoSyncReady = true; }); // Enable even on error
+}
+initialPull();
+startPolling();
+
+function importData(event) {
+  const file = event.target.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = (e) => {
+    try {
+      const imported = JSON.parse(e.target.result);
+      if (imported.boards) {
+        state = imported;
+        if (!state.archived) state.archived = [];
+        const firstBoard = Object.keys(state.boards)[0];
+        if (firstBoard) state.currentBoardId = firstBoard;
+        save();
+        render();
+      }
+    } catch(err) {
+      alert('Invalid JSON file');
+    }
+  };
+  reader.readAsText(file);
+  event.target.value = '';
+}
+
+// ===== Archive =====
+function showArchive() {
+  const content = document.getElementById('archiveContent');
+  if (state.archived.length === 0) {
+    content.innerHTML = '<p style="color:var(--text-light)">No archived items.</p>';
+  } else {
+    content.innerHTML = state.archived.map(item => {
+      const card = item.card;
+      return `<div style="padding:10px; border:1px solid var(--border); border-radius:6px; margin-bottom:8px;">
+        <div style="font-weight:600; margin-bottom:4px;">${escapeHtml(card.title)}</div>
+        ${card.desc ? `<div style="font-size:13px; color:var(--text-light); margin-bottom:6px;">${escapeHtml(card.desc).substring(0,100)}</div>` : ''}
+        <div style="display:flex; gap:6px;">
+          <button class="btn btn-primary" style="padding:4px 12px; font-size:13px;" onclick="restoreCard('${item.boardId}','${item.listId}','${card.id}')">Restore</button>
+          <button class="btn" style="padding:4px 12px; font-size:13px; background:var(--card-bg); color:var(--text); border:1px solid var(--border);" onclick="deleteArchiveItem('${card.id}')">Delete</button>
+        </div>
+      </div>`;
+    }).join('');
+  }
+  document.getElementById('archiveModal').classList.add('active');
+}
+
+function closeArchiveModal(event) {
+  if (event && event.target !== document.getElementById('archiveModal')) return;
+  document.getElementById('archiveModal').classList.remove('active');
+}
+
+function restoreCard(boardId, listId, cardId) {
+  const idx = state.archived.findIndex(a => a.card.id === cardId);
+  if (idx === -1) return;
+  const item = state.archived.splice(idx, 1)[0];
+  const board = state.boards[item.boardId];
+  if (board) {
+    const list = board.lists.find(l => l.id === item.listId);
+    if (list) {
+      list.cards.push(item.card);
+    } else {
+      // List was deleted, add to first list
+      if (board.lists.length > 0) board.lists[0].cards.push(item.card);
+    }
+  }
+  save();
+  showArchive();
+  render();
+}
+
+function deleteArchiveItem(cardId) {
+  state.archived = state.archived.filter(a => a.card.id !== cardId);
+  save();
+  showArchive();
+}
+
+function toggleArchiveCurrent() {
+  if (!currentCardId || !currentListId) return;
+  const board = getCurrentBoard();
+  const list = board.lists.find(l => l.id === currentListId);
+  if (!list) return;
+  const idx = list.cards.findIndex(c => c.id === currentCardId);
+  if (idx === -1) return;
+  const card = list.cards.splice(idx, 1)[0];
+  state.archived.push({ card, boardId: state.currentBoardId, listId: currentListId });
+  save();
+  closeModal();
+  render();
+}
+
+// ===== Render =====
+function render() {
+  renderBoardSelect();
+  const board = getCurrentBoard();
+  const boardEl = document.getElementById('board');
+
+  // Update editable board title
+  const titleEl = document.getElementById('boardTitle');
+  if (titleEl && board) {
+    titleEl.textContent = board.name;
+  }
+
+  if (!board) {
+    boardEl.innerHTML = `<div class="empty-state"><h2>No board selected</h2><p>Create a board to get started.</p><button class="btn btn-primary" onclick="showCreateBoard()">+ Create Board</button></div>`;
+    return;
+  }
+
+  boardEl.innerHTML = '';
+
+  board.lists.forEach((list, listIdx) => {
+    const listEl = document.createElement('div');
+    listEl.className = 'list';
+    listEl.dataset.listId = list.id;
+    listEl.draggable = false;
+    listEl.style.background = list.color || '#222234';
+
+    // Header
+    const header = document.createElement('div');
+    header.className = 'list-header';
+    header.innerHTML = `
+      <div class="list-title" contenteditable="true" onblur="renameList('${list.id}', this.textContent)" onclick="this.focus()">${escapeHtml(list.title)}</div>
+      <button class="list-menu-btn" onclick="showListMenu(event, '${list.id}')">⋯</button>
+    `;
+    listEl.appendChild(header);
+
+    // Cards container
+    const cardsEl = document.createElement('div');
+    cardsEl.className = 'list-cards';
+    cardsEl.dataset.listId = list.id;
+
+    list.cards.forEach(card => {
+      const cardEl = document.createElement('div');
+      cardEl.className = 'card';
+      cardEl.draggable = true;
+      cardEl.dataset.cardId = card.id;
+      cardEl.dataset.listId = list.id;
+
+      // Labels
+      let labelsHtml = '';
+      if (card.labels && card.labels.length > 0) {
+        labelsHtml = '<div class="card-labels">' + card.labels.map(lid => {
+          const label = LABELS.find(l => l.id === lid);
+          if (!label) return '';
+          return `<span class="card-label ${label.class}" title="${label.name}">${label.name}</span>`;
+        }).join('') + '</div>';
+      }
+
+      // Badges
+      let badgesHtml = '';
+      if (card.due) {
+        const dueDate = new Date(card.due);
+        const now = new Date();
+        now.setHours(0,0,0,0);
+        const diff = (dueDate - now) / (1000*60*60*24);
+        let badgeClass = '';
+        let badgeText = '📅 ' + card.due;
+        if (diff < 0) { badgeClass = 'overdue'; }
+        else if (diff <= 2) { badgeClass = 'due-soon'; }
+        badgesHtml += `<span class="card-badge ${badgeClass}">${badgeText}</span>`;
+      }
+      if (card.priority) {
+        const priorityMap = { low: '🟢 Low', medium: '🟡 Medium', high: '🔴 High', urgent: '🚨 Urgent' };
+        badgesHtml += `<span class="card-badge">${priorityMap[card.priority] || card.priority}</span>`;
+      }
+      if (card.checklists && card.checklists.length > 0) {
+        const allItems = card.checklists.flatMap(cl => cl.items || []);
+        if (allItems.length > 0) {
+          const done = allItems.filter(i => i.done).length;
+          const total = allItems.length;
+          badgesHtml += `<span class="card-badge ${done === total ? 'complete' : ''}">☑ ${done}/${total}</span>`;
+        }
+      }
+      if (badgesHtml) badgesHtml = `<div class="card-badges">${badgesHtml}</div>`;
+
+      let descIndicator = '';
+      if (card.desc) descIndicator = `<div class="card-desc-indicator">📝 ${escapeHtml(card.desc.substring(0,60))}${card.desc.length > 60 ? '...' : ''}</div>`;
+
+      cardEl.innerHTML = `
+        ${labelsHtml}
+        <div class="card-title">${escapeHtml(card.title)}</div>
+        ${descIndicator}
+        ${badgesHtml}
+        <button class="card-delete" onclick="event.stopPropagation(); deleteCard('${list.id}','${card.id}')">✕</button>
+      `;
+
+      let didDrag = false;
+      let mouseDownPos = null;
+
+      cardEl.addEventListener('mousedown', (e) => {
+        mouseDownPos = { x: e.clientX, y: e.clientY };
+        didDrag = false;
+      });
+
+      cardEl.addEventListener('dragstart', (e) => {
+        didDrag = true;
+        dragData = { cardId: card.id, fromListId: list.id };
+        cardEl.classList.add('dragging');
+        e.dataTransfer.effectAllowed = 'move';
+      });
+
+      cardEl.addEventListener('dragend', () => {
+        cardEl.classList.remove('dragging');
+        document.querySelectorAll('.drop-indicator').forEach(el => el.classList.remove('active'));
+        // Reset didDrag after a short delay so click handler can check it
+        setTimeout(() => { didDrag = false; }, 50);
+      });
+
+      cardEl.addEventListener('click', (e) => {
+        if (e.target.classList.contains('card-delete')) return;
+        if (didDrag) return; // Suppress click if a real drag happened
+        openCardModal(list.id, card.id);
+      });
+
+      cardsEl.appendChild(cardEl);
+    });
+
+    // Drop handling on cards container
+    cardsEl.addEventListener('dragover', (e) => {
+      e.preventDefault();
+      e.dataTransfer.dropEffect = 'move';
+      const afterEl = getDragAfterElement(cardsEl, e.clientY);
+      let indicator = cardsEl.querySelector('.drop-indicator');
+      if (!indicator) {
+        indicator = document.createElement('div');
+        indicator.className = 'drop-indicator';
+        cardsEl.appendChild(indicator);
+      }
+      if (afterEl == null) {
+        cardsEl.appendChild(indicator);
+      } else {
+        cardsEl.insertBefore(indicator, afterEl);
+      }
+      indicator.classList.add('active');
+    });
+
+    cardsEl.addEventListener('dragleave', (e) => {
+      if (!cardsEl.contains(e.relatedTarget)) {
+        const indicator = cardsEl.querySelector('.drop-indicator');
+        if (indicator) indicator.classList.remove('active');
+      }
+    });
+
+    cardsEl.addEventListener('drop', (e) => {
+      e.preventDefault();
+      const indicator = cardsEl.querySelector('.drop-indicator');
+      if (!dragData) return;
+      const board = getCurrentBoard();
+      const fromList = board.lists.find(l => l.id === dragData.fromListId);
+      const toList = board.lists.find(l => l.id === list.id);
+      if (!fromList || !toList) return;
+      const cardIdx = fromList.cards.findIndex(c => c.id === dragData.cardId);
+      if (cardIdx === -1) return;
+      const card = fromList.cards.splice(cardIdx, 1)[0];
+
+      if (indicator) {
+        const beforeCard = indicator.nextElementSibling;
+        indicator.remove();
+        if (beforeCard && beforeCard.dataset.cardId) {
+          const targetIdx = toList.cards.findIndex(c => c.id === beforeCard.dataset.cardId);
+          toList.cards.splice(targetIdx, 0, card);
+        } else {
+          toList.cards.push(card);
+        }
+      } else {
+        toList.cards.push(card);
+      }
+
+      dragData = null;
+      save();
+      render();
+    });
+
+    listEl.appendChild(cardsEl);
+
+    // Footer / add card
+    const footer = document.createElement('div');
+    footer.className = 'list-footer';
+
+    const addBtn = document.createElement('button');
+    addBtn.className = 'add-card-btn';
+    addBtn.textContent = '+ Add card';
+    addBtn.onclick = () => showAddCardForm(footer, list.id);
+
+    const formDiv = document.createElement('div');
+    formDiv.className = 'add-card-form';
+    formDiv.innerHTML = `
+      <textarea placeholder="Enter card title..." onkeypress="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();addCard('${list.id}', this.value); this.value='';}"></textarea>
+      <div class="add-card-form-actions">
+        <button class="btn btn-primary" onclick="addCard('${list.id}', this.parentNode.previousElementSibling.value); this.parentNode.previousElementSibling.value='';">Add</button>
+        <button class="btn-cancel" onclick="hideAddCardForm(this)">✕</button>
+      </div>
+    `;
+
+    footer.appendChild(addBtn);
+    footer.appendChild(formDiv);
+    listEl.appendChild(footer);
+
+    // List drag (reorder)
+    header.addEventListener('mousedown', (e) => {
+      if (e.target.classList.contains('list-title') || e.target.classList.contains('list-menu-btn')) return;
+      // Simple list reorder via drag
+      listEl.draggable = true;
+    });
+
+    listEl.addEventListener('dragstart', (e) => {
+      if (e.target.classList.contains('card')) {
+        listEl.draggable = false;
+        return;
+      }
+      dragData = { listId: list.id, isList: true };
+      listEl.style.opacity = '0.5';
+    });
+
+    listEl.addEventListener('dragend', () => {
+      listEl.style.opacity = '1';
+      listEl.draggable = false;
+      document.querySelectorAll('.list-drop-indicator').forEach(el => el.classList.remove('active'));
+    });
+
+    listEl.addEventListener('dragover', (e) => {
+      if (dragData && dragData.isList) {
+        e.preventDefault();
+        const board = document.getElementById('board');
+        const afterEl = getDragAfterList(board, e.clientX);
+        let indicator = board.querySelector('.list-drop-indicator');
+        if (!indicator) {
+          indicator = document.createElement('div');
+          indicator.className = 'list-drop-indicator';
+          board.appendChild(indicator);
+        }
+        if (afterEl == null) {
+          board.appendChild(indicator);
+        } else {
+          board.insertBefore(indicator, afterEl);
+        }
+        indicator.classList.add('active');
+      }
+    });
+
+    listEl.addEventListener('drop', (e) => {
+      if (dragData && dragData.isList) {
+        e.preventDefault();
+        const board = getCurrentBoard();
+        const fromIdx = board.lists.findIndex(l => l.id === dragData.listId);
+        const toIdx = board.lists.findIndex(l => l.id === list.id);
+        if (fromIdx !== -1 && toIdx !== -1 && fromIdx !== toIdx) {
+          const [moved] = board.lists.splice(fromIdx, 1);
+          board.lists.splice(toIdx > fromIdx ? toIdx - 1 : toIdx, 0, moved);
+          save();
+          render();
+        }
+        dragData = null;
+      }
+    });
+
+    boardEl.appendChild(listEl);
+  });
+
+  // Add list button
+  const addListDiv = document.createElement('div');
+  addListDiv.className = 'add-list';
+
+  const addListBtn = document.createElement('button');
+  addListBtn.className = 'add-list-btn';
+  addListBtn.innerHTML = '<span style="font-size:20px">+</span> Add list';
+
+  const form = document.createElement('div');
+  form.className = 'add-list-form';
+  form.style.display = 'none';
+  form.innerHTML = `
+    <input type="text" placeholder="Enter list title..." onkeypress="if(event.key==='Enter'){addList(this.value); this.value='';}" autofocus>
+    <div class="add-list-form-actions">
+      <button class="btn btn-primary" onclick="addList(this.parentNode.previousElementSibling.value); this.parentNode.previousElementSibling.value='';">Add</button>
+      <button class="btn-cancel" onclick="hideAddListForm()">✕</button>
+    </div>
+  `;
+
+  addListBtn.onclick = () => {
+    addListBtn.style.display = 'none';
+    form.style.display = 'block';
+    form.querySelector('input').focus();
+  };
+
+  addListDiv.appendChild(addListBtn);
+  addListDiv.appendChild(form);
+  boardEl.appendChild(addListDiv);
+}
+
+function hideAddListForm() {
+  const addListDiv = document.querySelector('.add-list');
+  if (!addListDiv) return;
+  const btn = addListDiv.querySelector('.add-list-btn');
+  const form = addListDiv.querySelector('.add-list-form');
+  if (btn) btn.style.display = 'block';
+  if (form) form.style.display = 'none';
+}
+
+function getDragAfterElement(container, y) {
+  const draggables = [...container.querySelectorAll('.card:not(.dragging)')];
+  return draggables.reduce((closest, child) => {
+    const box = child.getBoundingClientRect();
+    const offset = y - box.top - box.height / 2;
+    if (offset < 0 && offset > closest.offset) {
+      return { offset, element: child };
+    }
+    return closest;
+  }, { offset: -Infinity }).element;
+}
+
+function getDragAfterList(container, x) {
+  const draggables = [...container.querySelectorAll('.list')];
+  return draggables.reduce((closest, child) => {
+    const box = child.getBoundingClientRect();
+    const offset = x - box.left - box.width / 2;
+    if (offset < 0 && offset > closest.offset) {
+      return { offset, element: child };
+    }
+    return closest;
+  }, { offset: -Infinity }).element;
+}
+
+// ===== Card operations =====
+function showAddCardForm(footer, listId) {
+  const addBtn = footer.querySelector('.add-card-btn');
+  const form = footer.querySelector('.add-card-form');
+  addBtn.style.display = 'none';
+  form.style.display = 'block';
+  form.querySelector('textarea').focus();
+}
+
+function hideAddCardForm(btn) {
+  const footer = btn.closest('.list-footer');
+  footer.querySelector('.add-card-form').style.display = 'none';
+  footer.querySelector('.add-card-btn').style.display = 'block';
+}
+
+function addCard(listId, title) {
+  title = title.trim();
+  if (!title) return;
+  const board = getCurrentBoard();
+  const list = board.lists.find(l => l.id === listId);
+  if (!list) return;
+  const card = {
+    id: uid('card'),
+    title,
+    desc: '',
+    labels: [],
+    due: '',
+    priority: '',
+    checklists: []
+  };
+  list.cards.push(card);
+  save();
+  render();
+}
+
+function deleteCard(listId, cardId) {
+  const board = getCurrentBoard();
+  const list = board.lists.find(l => l.id === listId);
+  if (!list) return;
+  list.cards = list.cards.filter(c => c.id !== cardId);
+  save();
+  render();
+}
+
+// ===== Card Modal =====
+function openCardModal(listId, cardId) {
+  currentListId = listId;
+  currentCardId = cardId;
+  const board = getCurrentBoard();
+  const list = board.lists.find(l => l.id === listId);
+  const card = list.cards.find(c => c.id === cardId);
+  if (!card) return;
+
+  // List label
+  document.getElementById('modalListLabel').textContent = 'in list ' + list.title;
+
+  // Editable title
+  const titleEl = document.getElementById('modalCardTitle');
+  titleEl.textContent = card.title;
+
+  document.getElementById('modalDesc').value = card.desc || '';
+  document.getElementById('modalDueDate').value = card.due || '';
+  document.getElementById('modalPriority').value = card.priority || '';
+
+  // Badges at top
+  let badgesHtml = '';
+  if (card.due) {
+    const dueDate = new Date(card.due);
+    const now = new Date();
+    now.setHours(0,0,0,0);
+    const diff = (dueDate - now) / (1000*60*60*24);
+    let badgeClass = 'card-badge';
+    let badgeText = '📅 ' + card.due;
+    if (diff < 0) badgeClass = 'card-badge overdue';
+    else if (diff <= 2) badgeClass = 'card-badge due-soon';
+    badgesHtml += `<span class="${badgeClass}">${badgeText}</span>`;
+  }
+  if (card.priority) {
+    const priorityMap = { low: '🟢 Low', medium: '🟡 Medium', high: '🔴 High', urgent: '🚨 Urgent' };
+    badgesHtml += `<span class="card-badge">${priorityMap[card.priority] || card.priority}</span>`;
+  }
+  if (card.checklists && card.checklists.length > 0) {
+    const allItems = card.checklists.flatMap(cl => cl.items || []);
+    if (allItems.length > 0) {
+      const done = allItems.filter(i => i.done).length;
+      const total = allItems.length;
+      badgesHtml += `<span class="card-badge ${done === total ? 'complete' : ''}">☑ ${done}/${total}</span>`;
+    }
+  }
+  document.getElementById('modalBadges').innerHTML = badgesHtml;
+
+  // Labels
+  const labelPicker = document.getElementById('labelPicker');
+  labelPicker.innerHTML = LABELS.map(l => `
+    <div class="label-chip ${l.class} ${card.labels && card.labels.includes(l.id) ? 'selected' : ''}"
+         data-label-id="${l.id}"
+         onclick="toggleLabel('${l.id}')">${l.name}</div>
+  `).join('');
+
+  // Checklist
+  // Migrate old single checklist to new format
+  if (card.checklist && card.checklist.length > 0 && !card.checklists) {
+    card.checklists = [{ title: 'Checklist', items: card.checklist.map(i => ({...i})) }];
+    delete card.checklist;
+    save();
+  }
+  if (!card.checklists) card.checklists = [];
+  renderChecklists(card);
+
+  document.getElementById('cardModal').classList.add('active');
+  // Focus title for quick editing
+  setTimeout(() => { titleEl.focus(); }, 50);
+}
+
+function closeModal(event) {
+  if (event && event.target !== document.getElementById('cardModal')) return;
+  document.getElementById('cardModal').classList.remove('active');
+  currentCardId = null;
+  currentListId = null;
+  render();
+}
+
+function saveCardField(field, value) {
+  if (!currentCardId || !currentListId) return;
+  const board = getCurrentBoard();
+  const list = board.lists.find(l => l.id === currentListId);
+  const card = list.cards.find(c => c.id === currentCardId);
+  if (card) {
+    card[field] = value;
+    save();
+  }
+}
+
+function toggleLabel(labelId) {
+  if (!currentCardId || !currentListId) return;
+  const board = getCurrentBoard();
+  const list = board.lists.find(l => l.id === currentListId);
+  const card = list.cards.find(c => c.id === currentCardId);
+  if (!card.labels) card.labels = [];
+  const idx = card.labels.indexOf(labelId);
+  if (idx === -1) card.labels.push(labelId);
+  else card.labels.splice(idx, 1);
+  save();
+  // Update visual
+  const chip = document.querySelector(`.label-chip[data-label-id="${labelId}"]`);
+  if (chip) chip.classList.toggle('selected');
+}
+
+// ===== Multi-Checklist =====
+function renderChecklists(card) {
+  const el = document.getElementById('modalChecklists');
+  if (!card.checklists || card.checklists.length === 0) {
+    el.innerHTML = '<p style="color:var(--text-light); font-size:13px;">No checklists. Click \"+ Add checklist\" to create one.</p>';
+    return;
+  }
+  el.innerHTML = card.checklists.map((cl, clIdx) => {
+    const items = cl.items || [];
+    const done = items.filter(i => i.done).length;
+    const total = items.length;
+    const pct = total > 0 ? Math.round((done / total) * 100) : 0;
+    const barColor = pct === 100 ? 'var(--success)' : 'var(--accent)';
+    return `
+      <div class="checklist-block" style="margin-bottom:16px; border:1px solid var(--border); border-radius:8px; overflow:hidden;">
+        <div style="display:flex; align-items:center; justify-content:space-between; padding:8px 12px; background:var(--card-bg); cursor:pointer;" onclick="toggleChecklistCollapse(${clIdx})">
+          <div style="display:flex; align-items:center; gap:8px; flex:1;">
+            <span style="font-size:15px; font-weight:600; color:var(--text);">☑</span>
+            <span contenteditable="true" style="font-size:14px; font-weight:600; outline:none; padding:2px 4px; border-radius:4px; border:2px solid transparent; flex:1;" onfocus="this.style.borderColor='var(--accent)'" onblur="this.style.borderColor='transparent'; renameChecklist(${clIdx}, this.textContent)" onclick="event.stopPropagation()">${escapeHtml(cl.title)}</span>
+          </div>
+          <div style="display:flex; align-items:center; gap:8px;">
+            <span style="font-size:12px; color:var(--text-light);">${done}/${total}</span>
+            <button class="btn-cancel" style="font-size:16px; padding:0 4px;" onclick="event.stopPropagation(); deleteChecklist(${clIdx})" title="Delete checklist">×</button>
+          </div>
+        </div>
+        <div id="checklistItems_${clIdx}" style="padding:8px 12px;">
+          <div style="height:6px; background:var(--border); border-radius:3px; margin-bottom:10px; overflow:hidden;">
+            <div style="height:100%; width:${pct}%; background:${barColor}; border-radius:3px; transition:width 0.3s;"></div>
+          </div>
+          ${items.map((item, idx) => `
+            <div style="display:flex; align-items:center; gap:8px; padding:5px 0;" class="checklist-item-row">
+              <input type="checkbox" ${item.done ? 'checked' : ''} onchange="toggleChecklistItem(${clIdx},${idx})" style="cursor:pointer; width:16px; height:16px;">
+              <span style="flex:1; font-size:14px; ${item.done ? 'text-decoration:line-through; color:var(--text-light);' : 'color:var(--text);'}" contenteditable="true" onblur="renameChecklistItem(${clIdx},${idx}, this.textContent)" onclick="event.stopPropagation()">${escapeHtml(item.text)}</span>
+              <button class="btn-cancel" style="font-size:14px; padding:0 4px; opacity:0; transition:opacity 0.2s;" onclick="event.stopPropagation(); deleteChecklistItem(${clIdx},${idx})" title="Delete item">×</button>
+            </div>
+          `).join('')}
+          <div style="display:flex; gap:6px; margin-top:8px; align-items:center;">
+            <input type="text" placeholder="Add an item..." style="flex:1; padding:6px 10px; border:1px solid var(--border); border-radius:4px; font-size:14px; outline:none; background:var(--card-bg); color:var(--text);" onkeypress="if(event.key==='Enter'){addChecklistItem(${clIdx}, this.value); this.value='';}">
+            <button class="btn btn-primary" style="padding:6px 14px;" onclick="addChecklistItem(${clIdx}, this.previousElementSibling.value); this.previousElementSibling.value='';">Add</button>
+          </div>
+        </div>
+      </div>
+    `;
+  }).join('');
+
+  // Show delete buttons on hover
+  el.querySelectorAll('.checklist-item-row').forEach(row => {
+    row.addEventListener('mouseenter', () => { const b = row.querySelector('.btn-cancel'); if (b) b.style.opacity = '1'; });
+    row.addEventListener('mouseleave', () => { const b = row.querySelector('.btn-cancel'); if (b) b.style.opacity = '0'; });
+  });
+}
+
+function addChecklist() {
+  if (!currentCardId || !currentListId) return;
+  const board = getCurrentBoard();
+  const list = board.lists.find(l => l.id === currentListId);
+  const card = list.cards.find(c => c.id === currentCardId);
+  if (!card.checklists) card.checklists = [];
+  card.checklists.push({ title: 'Checklist ' + (card.checklists.length + 1), items: [] });
+  save();
+  renderChecklists(card);
+}
+
+function deleteChecklist(clIdx) {
+  const board = getCurrentBoard();
+  const list = board.lists.find(l => l.id === currentListId);
+  const card = list.cards.find(c => c.id === currentCardId);
+  if (card.checklists) {
+    card.checklists.splice(clIdx, 1);
+    save();
+    renderChecklists(card);
+  }
+}
+
+function renameChecklist(clIdx, newTitle) {
+  const board = getCurrentBoard();
+  const list = board.lists.find(l => l.id === currentListId);
+  const card = list.cards.find(c => c.id === currentCardId);
+  if (card.checklists && card.checklists[clIdx]) {
+    card.checklists[clIdx].title = newTitle.trim() || card.checklists[clIdx].title;
+    save();
+  }
+}
+
+function toggleChecklistCollapse(clIdx) {
+  const el = document.getElementById('checklistItems_' + clIdx);
+  if (el) {
+    el.style.display = el.style.display === 'none' ? 'block' : 'none';
+  }
+}
+
+function addChecklistItem(clIdx, text) {
+  text = text.trim();
+  if (!text || !currentCardId) return;
+  const board = getCurrentBoard();
+  const list = board.lists.find(l => l.id === currentListId);
+  const card = list.cards.find(c => c.id === currentCardId);
+  if (!card.checklists || !card.checklists[clIdx]) return;
+  if (!card.checklists[clIdx].items) card.checklists[clIdx].items = [];
+  card.checklists[clIdx].items.push({ text, done: false });
+  save();
+  renderChecklists(card);
+}
+
+function toggleChecklistItem(clIdx, itemIdx) {
+  const board = getCurrentBoard();
+  const list = board.lists.find(l => l.id === currentListId);
+  const card = list.cards.find(c => c.id === currentCardId);
+  if (card.checklists && card.checklists[clIdx] && card.checklists[clIdx].items && card.checklists[clIdx].items[itemIdx]) {
+    card.checklists[clIdx].items[itemIdx].done = !card.checklists[clIdx].items[itemIdx].done;
+    save();
+    renderChecklists(card);
+  }
+}
+
+function renameChecklistItem(clIdx, itemIdx, newText) {
+  const board = getCurrentBoard();
+  const list = board.lists.find(l => l.id === currentListId);
+  const card = list.cards.find(c => c.id === currentCardId);
+  if (card.checklists && card.checklists[clIdx] && card.checklists[clIdx].items && card.checklists[clIdx].items[itemIdx]) {
+    card.checklists[clIdx].items[itemIdx].text = newText.trim() || card.checklists[clIdx].items[itemIdx].text;
+    save();
+  }
+}
+
+function deleteChecklistItem(clIdx, itemIdx) {
+  const board = getCurrentBoard();
+  const list = board.lists.find(l => l.id === currentListId);
+  const card = list.cards.find(c => c.id === currentCardId);
+  if (card.checklists && card.checklists[clIdx] && card.checklists[clIdx].items) {
+    card.checklists[clIdx].items.splice(itemIdx, 1);
+    save();
+    renderChecklists(card);
+  }
+}
+
+function deleteCurrentCard() {
+  if (!currentCardId || !currentListId) return;
+  const board = getCurrentBoard();
+  const list = board.lists.find(l => l.id === currentListId);
+  list.cards = list.cards.filter(c => c.id !== currentCardId);
+  save();
+  closeModal();
+}
+
+// ===== List operations =====
+function renameList(listId, newTitle) {
+  const board = getCurrentBoard();
+  const list = board.lists.find(l => l.id === listId);
+  if (list) {
+    list.title = newTitle.trim() || list.title;
+    save();
+  }
+}
+
+function addList(title) {
+  title = title.trim();
+  if (!title) return;
+  const board = getCurrentBoard();
+  board.lists.push({
+    id: uid('list'),
+    title,
+    color: '#222234',
+    cards: []
+  });
+  save();
+  render();
+}
+
+function showListMenu(event, listId) {
+  event.stopPropagation();
+  const menu = document.getElementById('contextMenu');
+  const board = getCurrentBoard();
+  const list = board.lists.find(l => l.id === listId);
+  const idx = board.lists.indexOf(list);
+
+  menu.innerHTML = `
+    <div class="context-menu-item" onclick="clearList('${listId}')">🧹 Clear all cards</div>
+    <div class="context-menu-item" onclick="duplicateList('${listId}')">📋 Duplicate list</div>
+    <div class="context-menu-item" onclick="moveList('${listId}', -1)" ${idx === 0 ? 'style="opacity:0.4; pointer-events:none;"' : ''}>⬅ Move left</div>
+    <div class="context-menu-item" onclick="moveList('${listId}', 1)" ${idx === board.lists.length - 1 ? 'style="opacity:0.4; pointer-events:none;"' : ''}>➡ Move right</div>
+    <div class="context-menu-divider"></div>
+    <div style="padding:8px 16px;">
+      <div style="font-size:12px; text-transform:uppercase; color:var(--text-light); margin-bottom:6px;">List Color</div>
+      <div class="color-swatches">
+        ${LIST_COLORS.map(c => `<div class="color-swatch ${c === list.color ? 'selected' : ''}" style="background:${c}" onclick="setListColor('${listId}','${c}')"></div>`).join('')}
+      </div>
+    </div>
+    <div class="context-menu-divider"></div>
+    <div class="context-menu-item" onclick="archiveList('${listId}')">📦 Archive all cards</div>
+    <div class="context-menu-item danger" onclick="deleteList('${listId}')">🗑 Delete list</div>
+  `;
+
+  menu.style.left = event.clientX + 'px';
+  menu.style.top = event.clientY + 'px';
+  menu.classList.add('active');
+}
+
+function clearList(listId) {
+  const board = getCurrentBoard();
+  const list = board.lists.find(l => l.id === listId);
+  if (list) {
+    list.cards = [];
+    save();
+    render();
+  }
+  closeContextMenu();
+}
+
+function duplicateList(listId) {
+  const board = getCurrentBoard();
+  const list = board.lists.find(l => l.id === listId);
+  if (!list) return;
+  const idx = board.lists.indexOf(list);
+  const newCards = list.cards.map(c => ({ ...c, id: uid('card'), checklists: c.checklists ? c.checklists.map(cl => ({ title: cl.title, items: cl.items.map(i => ({...i})) })) : [] }));
+  board.lists.splice(idx + 1, 0, {
+    id: uid('list'),
+    title: list.title + ' (copy)',
+    color: list.color,
+    cards: newCards
+  });
+  save();
+  render();
+  closeContextMenu();
+}
+
+function moveList(listId, dir) {
+  const board = getCurrentBoard();
+  const idx = board.lists.findIndex(l => l.id === listId);
+  const newIdx = idx + dir;
+  if (newIdx < 0 || newIdx >= board.lists.length) return;
+  const [moved] = board.lists.splice(idx, 1);
+  board.lists.splice(newIdx, 0, moved);
+  save();
+  render();
+  closeContextMenu();
+}
+
+function setListColor(listId, color) {
+  const board = getCurrentBoard();
+  const list = board.lists.find(l => l.id === listId);
+  if (list) {
+    list.color = color;
+    save();
+    render();
+  }
+  closeContextMenu();
+}
+
+function archiveList(listId) {
+  const board = getCurrentBoard();
+  const list = board.lists.find(l => l.id === listId);
+  if (!list) return;
+  list.cards.forEach(card => {
+    state.archived.push({ card: { ...card }, boardId: state.currentBoardId, listId });
+  });
+  list.cards = [];
+  save();
+  render();
+  closeContextMenu();
+}
+
+function deleteList(listId) {
+  const board = getCurrentBoard();
+  if (board.lists.length <= 1) {
+    alert('Cannot delete the last list.');
+    return;
+  }
+  board.lists = board.lists.filter(l => l.id !== listId);
+  save();
+  render();
+  closeContextMenu();
+}
+
+function closeContextMenu() {
+  document.getElementById('contextMenu').classList.remove('active');
+}
+
+// ===== Global handlers =====
+document.addEventListener('click', (e) => {
+  if (!e.target.closest('.context-menu') && !e.target.classList.contains('list-menu-btn')) {
+    closeContextMenu();
+  }
+});
+
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') {
+    closeContextMenu();
+    closeModal();
+    closeBoardModal();
+    closeArchiveModal();
+  }
+});
+
+// ===== Init =====
+load();
+render();
+</script>
+</body>
+</html>

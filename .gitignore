@@ -1,0 +1,14 @@
+# Snapshots — contains personal board data
+snapshots/
+
+# Saved Trello HTML pages (not the app itself)
+Agile*.html
+*_files/
+
+# Python
+__pycache__/
+*.pyc
+
+# OS
+.DS_Store
+Thumbs.db

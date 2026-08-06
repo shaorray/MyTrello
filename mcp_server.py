@@ -1,0 +1,614 @@
+#!/usr/bin/env python3
+"""
+MyTrello MCP Server (FastMCP)
+Exposes the local Trello board as MCP tools for any LLM to read/write/track.
+
+Tools:
+  get_board           — Read full board state
+  add_card            — Add card to a list
+  move_card           — Move card between lists
+  rename_card         — Rename a card
+  delete_card         — Delete a card
+  add_list            — Add a new list
+  rename_list         — Rename a list
+  search_cards        — Search cards by keyword
+  snapshot            — Save timestamped snapshot
+  get_diff            — Diff latest two snapshots
+  get_history         — List all snapshots
+  get_progress_report — Full progress report
+"""
+import json, os, sys, urllib.request
+from datetime import datetime
+
+from mcp.server.fastmcp import FastMCP
+
+SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, SCRIPT_DIR)
+from tracker import (
+    save_snapshot, load_snapshots, diff_snapshots,
+    diff_to_text, board_to_text, get_latest_snapshot, progress_report
+)
+
+SNAPSHOT_DIR = os.path.join(SCRIPT_DIR, 'snapshots')
+SERVER_URL = 'http://localhost:8899'
+
+mcp = FastMCP("mytrello")
+
+# ===== Helpers =====
+def get_board():
+    snap = get_latest_snapshot()
+    if snap:
+        return snap['board']
+    latest_path = os.path.join(SNAPSHOT_DIR, 'latest.json')
+    if os.path.exists(latest_path):
+        with open(latest_path, 'r') as f:
+            return json.load(f)['board']
+    return None
+
+def save_board(board):
+    latest_path = os.path.join(SNAPSHOT_DIR, 'latest.json')
+    snapshot = {
+        'timestamp': datetime.now().strftime('%Y-%m-%d_%H%M%S'),
+        'datetime': datetime.now().isoformat(),
+        'source_file': 'mcp_write',
+        'board': board
+    }
+    with open(latest_path, 'w') as f:
+        json.dump(snapshot, f, indent=2, ensure_ascii=False)
+
+def push_to_browser(board, message=''):
+    payload = json.dumps({'type': 'full_board', 'board': board, 'message': message}).encode()
+    try:
+        req = urllib.request.Request(
+            f'{SERVER_URL}/api/push', data=payload,
+            headers={'Content-Type': 'application/json'}, method='POST'
+        )
+        with urllib.request.urlopen(req, timeout=3) as r:
+            return json.loads(r.read().decode())
+    except Exception as e:
+        return {'status': 'error', 'message': str(e)}
+
+def push_card_update(list_name, card_title, fields, message=''):
+    """Push a targeted card update — only modifies specified fields, preserves everything else."""
+    payload = json.dumps({
+        'type': 'card_update',
+        'message': message,
+        'board': {
+            'lists': [{
+                'name': list_name,
+                'cards': [{
+                    'title': card_title,
+                    **fields
+                }]
+            }]
+        }
+    }).encode()
+    try:
+        req = urllib.request.Request(
+            f'{SERVER_URL}/api/push', data=payload,
+            headers={'Content-Type': 'application/json'}, method='POST'
+        )
+        with urllib.request.urlopen(req, timeout=3) as r:
+            return json.loads(r.read().decode())
+    except Exception as e:
+        return {'status': 'error', 'message': str(e)}
+
+def find_card(board, title):
+    t = title.lower()
+    for lst in board['lists']:
+        for card in lst['cards']:
+            if t in card['title'].lower():
+                return lst, card
+    return None
+
+def find_list(board, name):
+    n = name.lower()
+    for lst in board['lists']:
+        if n in lst['name'].lower():
+            return lst
+    return None
+
+def recount(board):
+    board['total_cards'] = sum(len(l['cards']) for l in board['lists'])
+    board['total_lists'] = len(board['lists'])
+
+# ===== Tools =====
+@mcp.tool()
+def get_board() -> str:
+    """Get the current Trello board state — all lists, cards, labels. Use to understand project progress."""
+    board = get_board()
+    if not board:
+        return "No board data available. Ask the user to open MyTrello and click 📸 Snapshot."
+    return board_to_text(board)
+
+@mcp.tool()
+def add_card(list: str, title: str, label: str = "") -> str:
+    """Add a new card to a list. Update appears in user's browser within 3 seconds.
+    
+    Args:
+        list: List name (fuzzy match, e.g. 'Next-up', 'Done', 'Current Sprint')
+        title: Card title
+        label: Optional label color: red, orange, yellow, green, blue, purple, pink, sky, black
+    """
+    board = get_board()
+    if not board:
+        return "❌ No board data. Ask user to snapshot first."
+    lst = find_list(board, list)
+    if not lst:
+        return f"❌ List '{list}' not found. Available: {[l['name'] for l in board['lists']]}"
+    card = {
+        'id': f'card_mcp_{int(datetime.now().timestamp())}',
+        'title': title,
+        'labels': [{'color': label, 'title': label}] if label else [],
+        'attachments': 0, 'cover_url': None, 'url': None
+    }
+    lst['cards'].append(card)
+    recount(board)
+    save_board(board)
+    push_to_browser(board, f'AI added card "{title}" to {lst["name"]}')
+    return f"✅ Added '{title}' to '{lst['name']}'."
+
+@mcp.tool()
+def move_card(title: str, to: str) -> str:
+    """Move an existing card to a different list.
+    
+    Args:
+        title: Card title to find (fuzzy match)
+        to: Target list name (fuzzy match)
+    """
+    board = get_board()
+    if not board:
+        return "❌ No board data."
+    found = find_card(board, title)
+    if not found:
+        return f"❌ Card '{title}' not found."
+    old_list, card = found
+    target = find_list(board, to)
+    if not target:
+        return f"❌ List '{to}' not found."
+    old_list['cards'] = [c for c in old_list['cards'] if c['id'] != card['id']]
+    target['cards'].append(card)
+    save_board(board)
+    push_to_browser(board, f'AI moved "{card["title"]}" from {old_list["name"]} to {target["name"]}')
+    return f"✅ Moved '{card['title']}' from '{old_list['name']}' → '{target['name']}'."
+
+@mcp.tool()
+def rename_card(old_title: str, new_title: str) -> str:
+    """Rename an existing card.
+    
+    Args:
+        old_title: Current title (fuzzy match)
+        new_title: New title
+    """
+    board = get_board()
+    if not board:
+        return "❌ No board data."
+    found = find_card(board, old_title)
+    if not found:
+        return f"❌ Card '{old_title}' not found."
+    _, card = found
+    card['title'] = new_title
+    save_board(board)
+    push_to_browser(board, f'AI renamed "{old_title}" → "{new_title}"')
+    return f"✅ Renamed '{old_title}' → '{new_title}'."
+
+@mcp.tool()
+def delete_card(title: str) -> str:
+    """Delete a card from the board.
+    
+    Args:
+        title: Card title to delete (fuzzy match)
+    """
+    board = get_board()
+    if not board:
+        return "❌ No board data."
+    found = find_card(board, title)
+    if not found:
+        return f"❌ Card '{title}' not found."
+    lst, card = found
+    lst['cards'] = [c for c in lst['cards'] if c['id'] != card['id']]
+    recount(board)
+    save_board(board)
+    push_to_browser(board, f'AI deleted card "{card["title"]}"')
+    return f"✅ Deleted '{card['title']}' from '{lst['name']}'."
+
+@mcp.tool()
+def add_list(name: str) -> str:
+    """Add a new list/column to the board.
+    
+    Args:
+        name: List name
+    """
+    board = get_board()
+    if not board:
+        return "❌ No board data."
+    if find_list(board, name):
+        return f"❌ List '{name}' already exists."
+    board['lists'].append({'name': name, 'cards': []})
+    recount(board)
+    save_board(board)
+    push_to_browser(board, f'AI added list "{name}"')
+    return f"✅ Added list '{name}'."
+
+@mcp.tool()
+def rename_list(old_name: str, new_name: str) -> str:
+    """Rename an existing list.
+    
+    Args:
+        old_name: Current name (fuzzy match)
+        new_name: New name
+    """
+    board = get_board()
+    if not board:
+        return "❌ No board data."
+    lst = find_list(board, old_name)
+    if not lst:
+        return f"❌ List '{old_name}' not found."
+    lst['name'] = new_name
+    save_board(board)
+    push_to_browser(board, f'AI renamed list "{old_name}" → "{new_name}"')
+    return f"✅ Renamed list '{old_name}' → '{new_name}'."
+
+@mcp.tool()
+def search_cards(query: str) -> str:
+    """Search for cards by keyword across all lists.
+    
+    Args:
+        query: Search query (matches card titles, case-insensitive)
+    """
+    board = get_board()
+    if not board:
+        return "❌ No board data."
+    q = query.lower()
+    results = []
+    for lst in board['lists']:
+        for card in lst['cards']:
+            if q in card['title'].lower():
+                labels = ', '.join(l['title'] for l in card.get('labels', [])) if card.get('labels') else '-'
+                results.append(f"  [{lst['name']}] {card['title']} (labels: {labels})")
+    if not results:
+        return f"No cards found matching '{query}'."
+    return f"Found {len(results)} card(s) matching '{query}':\n" + '\n'.join(results)
+
+@mcp.tool()
+def snapshot() -> str:
+    """Save a snapshot of the current board state for progress tracking."""
+    board = get_board()
+    if not board:
+        return "❌ No board data."
+    filepath, snap = save_snapshot(board, source_file='mcp_tool')
+    return f"✅ Snapshot saved: {snap['timestamp']}\nBoard: {board['board_name']} ({board['total_lists']} lists, {board['total_cards']} cards)"
+
+@mcp.tool()
+def get_diff() -> str:
+    """Get the diff between the two most recent snapshots. Shows what moved, was added, or removed."""
+    snapshots = load_snapshots()
+    if len(snapshots) < 2:
+        return f"Need at least 2 snapshots to diff. Currently have {len(snapshots)}."
+    diff = diff_snapshots(snapshots[-2], snapshots[-1])
+    return diff_to_text(diff)
+
+@mcp.tool()
+def get_history() -> str:
+    """List all saved snapshots with timestamps and card counts."""
+    snapshots = load_snapshots()
+    if not snapshots:
+        return "No snapshots yet."
+    lines = [f"📸 {len(snapshots)} snapshots:"]
+    for s in snapshots:
+        b = s['board']
+        lines.append(f"  {s['timestamp']} — {b['board_name']} ({b['total_lists']} lists, {b['total_cards']} cards)")
+    return '\n'.join(lines)
+
+@mcp.tool()
+def get_progress_report() -> str:
+    """Generate a full progress report across all snapshots — current state plus all changes over time."""
+    snapshots = load_snapshots()
+    return progress_report(snapshots)
+
+# ===== Scrum Events =====
+
+@mcp.tool()
+def sprint_planning(goal: str = "", sprint_name: str = "Current Sprint") -> str:
+    """Run Sprint Planning — review backlog, define sprint goal, move cards into the sprint.
+    
+    Reads the board, identifies candidates from Next-up/Backlog, and helps plan the sprint.
+    Moves selected cards to the sprint list and saves a snapshot as the sprint baseline.
+    
+    Args:
+        goal: Sprint goal (one sentence describing what to achieve this sprint)
+        sprint_name: Sprint list name (default: 'Current Sprint')
+    """
+    board = get_board()
+    if not board:
+        return "❌ No board data."
+    
+    sprint_list = find_list(board, sprint_name)
+    if not sprint_list:
+        return f"❌ Sprint list '{sprint_name}' not found. Available: {[l['name'] for l in board['lists']]}"
+    
+    # Gather candidates from Next-up, Backlog, and similar lists
+    candidate_lists = []
+    for lst in board['lists']:
+        name_lower = lst['name'].lower()
+        if any(kw in name_lower for kw in ['next', 'backlog', 'up', 'todo', 'to-do', 'to do']):
+            if lst['cards']:
+                candidate_lists.append(lst)
+    
+    # Already in sprint
+    in_sprint = sprint_list['cards']
+    
+    # Build planning report
+    lines = []
+    lines.append(f"🏁 SPRINT PLANNING — {datetime.now().strftime('%Y-%m-%d')}")
+    if goal:
+        lines.append(f"   Goal: {goal}")
+    lines.append("")
+    
+    lines.append(f"📋 Already in {sprint_list['name']} ({len(in_sprint)} cards):")
+    for card in in_sprint:
+        labels = ', '.join(l['title'] for l in card.get('labels', [])) if card.get('labels') else '-'
+        desc = f" → {card['desc']}" if card.get('desc') else ''
+        lines.append(f"   • {card['title']} [{labels}]{desc}")
+    lines.append("")
+    
+    if candidate_lists:
+        lines.append("📥 Candidates from backlog:")
+        for lst in candidate_lists:
+            lines.append(f"   {lst['name']} ({len(lst['cards'])} cards):")
+            for card in lst['cards']:
+                labels = ', '.join(l['title'] for l in card.get('labels', [])) if card.get('labels') else '-'
+                lines.append(f"     • {card['title']} [{labels}]")
+        lines.append("")
+        lines.append("To move a card into the sprint, use: move_card(title, 'Current Sprint')")
+    else:
+        lines.append("No candidate cards in Next-up/Backlog.")
+    
+    # Save sprint baseline snapshot
+    filepath, snap = save_snapshot(board, source_file='sprint_planning')
+    lines.append(f"")
+    lines.append(f"📸 Sprint baseline snapshot saved: {snap['timestamp']}")
+    lines.append(f"   Total: {board['total_lists']} lists, {board['total_cards']} cards")
+    
+    return '\n'.join(lines)
+
+
+@mcp.tool()
+def daily_scrum() -> str:
+    """Run Daily Scrum — check progress, identify blockers, plan today's work.
+    
+    Reviews what's In Progress and in Current Sprint, identifies blocked cards (On Hold),
+    and suggests what to focus on today.
+    """
+    board = get_board()
+    if not board:
+        return "❌ No board data."
+    
+    lines = []
+    lines.append(f"☀️ DAILY SCRUM — {datetime.now().strftime('%Y-%m-%d %H:%M')}")
+    lines.append("")
+    
+    # What's in progress
+    in_progress = find_list(board, 'In Progress')
+    current_sprint = find_list(board, 'Current Sprint')
+    on_hold = find_list(board, 'On Hold')
+    done = find_list(board, 'Done')
+    
+    lines.append("🔥 In Progress:")
+    if in_progress and in_progress['cards']:
+        for card in in_progress['cards']:
+            desc = f" → {card['desc']}" if card.get('desc') else ''
+            lines.append(f"   • {card['title']}{desc}")
+    else:
+        lines.append("   (nothing in progress)")
+    lines.append("")
+    
+    lines.append("📋 Current Sprint:")
+    if current_sprint and current_sprint['cards']:
+        for card in current_sprint['cards']:
+            desc = f" → {card['desc']}" if card.get('desc') else ''
+            lines.append(f"   • {card['title']}{desc}")
+    else:
+        lines.append("   (sprint empty)")
+    lines.append("")
+    
+    # Blockers
+    lines.append("⛔ Blockers / On Hold:")
+    if on_hold and on_hold['cards']:
+        for card in on_hold['cards']:
+            lines.append(f"   • {card['title']}")
+    else:
+        lines.append("   (no blockers)")
+    lines.append("")
+    
+    # Done since last snapshot
+    snapshots = load_snapshots()
+    if len(snapshots) >= 2:
+        diff = diff_snapshots(snapshots[-2], snapshots[-1])
+        if diff.get('moved'):
+            lines.append("✅ Completed since last check:")
+            for m in diff['moved']:
+                if 'Done' in m.get('to', ''):
+                    lines.append(f"   • {m['title']} ({m['from']} → Done)")
+            lines.append("")
+    
+    # Summary
+    done_count = len(done['cards']) if done else 0
+    ip_count = len(in_progress['cards']) if in_progress else 0
+    sprint_count = len(current_sprint['cards']) if current_sprint else 0
+    hold_count = len(on_hold['cards']) if on_hold else 0
+    lines.append(f"📊 Summary: {sprint_count} in sprint | {ip_count} in progress | {hold_count} blocked | {done_count} done")
+    lines.append("")
+    lines.append("💡 Suggested focus: pick from In Progress or Current Sprint. Clear blockers first.")
+    
+    return '\n'.join(lines)
+
+
+@mcp.tool()
+def sprint_review() -> str:
+    """Run Sprint Review — demonstrate completed work, gather feedback.
+    
+    Reviews what was completed this sprint (cards in Done), compares against sprint baseline,
+    and shows what didn't get done. Uses snapshots to measure sprint progress.
+    """
+    board = get_board()
+    if not board:
+        return "❌ No board data."
+    
+    snapshots = load_snapshots()
+    done = find_list(board, 'Done')
+    current_sprint = find_list(board, 'Current Sprint')
+    in_progress = find_list(board, 'In Progress')
+    on_hold = find_list(board, 'On Hold')
+    
+    lines = []
+    lines.append(f"🎯 SPRINT REVIEW — {datetime.now().strftime('%Y-%m-%d')}")
+    lines.append("")
+    
+    # Completed work
+    lines.append(f"✅ Completed this sprint ({len(done['cards']) if done else 0} cards):")
+    if done and done['cards']:
+        for card in done['cards']:
+            labels = ', '.join(l['title'] for l in card.get('labels', [])) if card.get('labels') else '-'
+            lines.append(f"   • {card['title']} [{labels}]")
+    else:
+        lines.append("   (nothing completed)")
+    lines.append("")
+    
+    # What's still in progress
+    lines.append("🔥 Still in progress:")
+    if in_progress and in_progress['cards']:
+        for card in in_progress['cards']:
+            lines.append(f"   • {card['title']}")
+    else:
+        lines.append("   (nothing in progress)")
+    lines.append("")
+    
+    # What's still in sprint
+    lines.append("📋 Remaining in sprint:")
+    if current_sprint and current_sprint['cards']:
+        for card in current_sprint['cards']:
+            lines.append(f"   • {card['title']}")
+    else:
+        lines.append("   (sprint empty — all done!)")
+    lines.append("")
+    
+    # What's blocked
+    lines.append("⛔ Blocked / carried over:")
+    if on_hold and on_hold['cards']:
+        for card in on_hold['cards']:
+            lines.append(f"   • {card['title']}")
+    else:
+        lines.append("   (no blockers)")
+    lines.append("")
+    
+    # Overall progress from snapshots
+    if len(snapshots) >= 2:
+        lines.append("📈 Progress since sprint start:")
+        diff = diff_snapshots(snapshots[0], snapshots[-1])
+        s = diff.get('summary', {})
+        lines.append(f"   +{s.get('cards_added',0)} added | -{s.get('cards_removed',0)} removed | ↔{s.get('cards_moved',0)} moved")
+        if diff.get('moved'):
+            for m in diff['moved']:
+                lines.append(f"   {m['from']} → {m['to']}: {m['title']}")
+    lines.append("")
+    
+    done_count = len(done['cards']) if done else 0
+    total = board['total_cards']
+    lines.append(f"📊 Sprint result: {done_count} done out of {total} total cards")
+    
+    return '\n'.join(lines)
+
+
+@mcp.tool()
+def sprint_retrospective() -> str:
+    """Run Sprint Retrospective — reflect on process, identify improvements.
+    
+    Reviews what went well, what didn't, and what to improve next sprint.
+    Uses board history and diffs to identify patterns. Writes action items to 'Room for Improvement'.
+    """
+    board = get_board()
+    if not board:
+        return "❌ No board data."
+    
+    snapshots = load_snapshots()
+    done = find_list(board, 'Done')
+    on_hold = find_list(board, 'On Hold')
+    in_progress = find_list(board, 'In Progress')
+    improvements = find_list(board, 'Room for Improvement')
+    
+    lines = []
+    lines.append(f"🪞 SPRINT RETROSPECTIVE — {datetime.now().strftime('%Y-%m-%d')}")
+    lines.append("")
+    
+    # What went well
+    lines.append("✅ What went well:")
+    if done and done['cards']:
+        for card in done['cards']:
+            lines.append(f"   • {card['title']}")
+    else:
+        lines.append("   (nothing completed — consider smaller tasks next sprint)")
+    lines.append("")
+    
+    # What didn't go well
+    lines.append("❌ What didn't go well:")
+    issues = []
+    if on_hold and on_hold['cards']:
+        for card in on_hold['cards']:
+            lines.append(f"   • Blocked: {card['title']}")
+            issues.append(card['title'])
+    if in_progress and in_progress['cards']:
+        for card in in_progress['cards']:
+            lines.append(f"   • Stuck in progress: {card['title']}")
+            issues.append(card['title'])
+    if not issues:
+        lines.append("   (no issues identified)")
+    lines.append("")
+    
+    # Patterns from snapshots
+    if len(snapshots) >= 2:
+        lines.append("📈 Patterns from board history:")
+        for i in range(1, min(len(snapshots), 5)):
+            diff = diff_snapshots(snapshots[i-1], snapshots[i])
+            s = diff.get('summary', {})
+            ts = snapshots[i].get('timestamp', '?')
+            if s.get('cards_moved', 0) > 0 or s.get('cards_added', 0) > 0:
+                lines.append(f"   {ts}: +{s.get('cards_added',0)} added, ↔{s.get('cards_moved',0)} moved, -{s.get('cards_removed',0)} removed")
+        lines.append("")
+    
+    # Action items
+    lines.append("🎯 Action items for next sprint:")
+    action_items = []
+    if issues:
+        action_items.append(f"Unblock: {', '.join(issues[:3])}")
+    if not done or len(done['cards']) == 0:
+        action_items.append("Break work into smaller cards")
+    if len(snapshots) < 2:
+        action_items.append("Take snapshots more frequently for better tracking")
+    
+    for item in action_items:
+        lines.append(f"   • {item}")
+        # Add to Room for Improvement list
+        if improvements:
+            improvements['cards'].append({
+                'id': f'card_retro_{int(datetime.now().timestamp())}_{abs(hash(item)) % 10000}',
+                'title': item,
+                'labels': [],
+                'attachments': 0, 'cover_url': None, 'url': None
+            })
+    
+    if action_items:
+        save_board(board)
+        push_to_browser(board, f'Sprint retrospective: added {len(action_items)} improvement item(s)')
+        lines.append("")
+        lines.append(f"📝 {len(action_items)} action item(s) added to 'Room for Improvement'")
+    
+    # Save retrospective snapshot
+    filepath, snap = save_snapshot(board, source_file='sprint_retro')
+    lines.append(f"📸 Retrospective snapshot saved: {snap['timestamp']}")
+    
+    return '\n'.join(lines)
+
+
+if __name__ == "__main__":
+    mcp.run(transport='stdio')
