@@ -10,11 +10,6 @@
     "instruction_template": "Work on this card. Report progress via add_comment. Move to Done when complete."
   },
   {
-    "id": "claude-code",
-    "name": "Claude Code",
-    "instruction_template": "Work on this card. Report progress via add_comment. Move to Done when complete."
-  },
-  {
     "id": "opencode",
     "name": "OpenCode",
     "instruction_template": "Work on this card. Report progress via add_comment. Move to Done when complete."
