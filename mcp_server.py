@@ -833,7 +833,10 @@ def poll_triggers() -> str:
         lines.append(f"{icon} [{t['id']}] {t.get('trigger_type', '?')}")
         lines.append(f"   Card: {t.get('card_title', '?')} (in {t.get('list_name', '?')})")
         if t.get('message'):
-            lines.append(f"   Message: {t['message'][:200]}")
+            msg = t['message']
+            if len(msg) > 200:
+                msg = msg[:200] + '...'
+            lines.append(f"   Message: {msg}")
         lines.append(f"   Created: {t.get('created_at', '?')[:19]}")
         lines.append("")
     lines.append("Use ack_trigger(trigger_id) to acknowledge a trigger.")

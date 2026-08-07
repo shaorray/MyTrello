@@ -2198,11 +2198,11 @@ function addCommentFromModal() {
 }
 
 function _checkCommentMentions(card, list, commentText) {
-  // Scan comment text for @agent_id patterns
+  // Scan comment text for @agent_id patterns using word boundaries
   if (!_agents) return;
   _agents.forEach(agent => {
-    const mention = '@' + agent.id;
-    if (commentText.toLowerCase().includes(mention.toLowerCase())) {
+    const regex = new RegExp('@' + agent.id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\b', 'i');
+    if (regex.test(commentText)) {
       fetch('/api/trigger', {
         method: 'POST',
         headers: {'Content-Type': 'application/json'},

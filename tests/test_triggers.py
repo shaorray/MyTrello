@@ -106,3 +106,64 @@ def test_get_pending_count():
     assert _t.get_pending_count('hermes') == 1
     assert _t.get_pending_count('codex') == 1
     assert _t.get_pending_count() == 2  # all agents
+
+def test_prune_keeps_pending():
+    """Prune must keep pending triggers over acknowledged ones."""
+    _clear()
+    # Add MAX_TRIGGERS acknowledged triggers + a few pending
+    import triggers as _tmod
+    orig_max = _tmod.MAX_TRIGGERS
+    _tmod.MAX_TRIGGERS = 10  # lower for test speed
+    try:
+        for i in range(_tmod.MAX_TRIGGERS):
+            tid = _t.add_trigger(agent_id='hermes', trigger_type='task_assigned',
+                                  card_id=f'ack_{i}', card_title=f'Ack {i}', list_name='Sprint')
+            _t.ack_trigger(tid)
+        # Now add pending triggers that should survive prune
+        _t.add_trigger(agent_id='hermes', trigger_type='task_assigned',
+                        card_id='pend_1', card_title='Pending 1', list_name='Sprint')
+        _t.add_trigger(agent_id='hermes', trigger_type='task_assigned',
+                        card_id='pend_2', card_title='Pending 2', list_name='Sprint')
+        triggers = _t.load_triggers()
+        pending = [t for t in triggers if t.get('status') == 'pending']
+        assert len(pending) == 2, f"Expected 2 pending, got {len(pending)}"
+    finally:
+        _tmod.MAX_TRIGGERS = orig_max
+
+def test_double_ack_returns_false():
+    """Acknowledging an already-acknowledged trigger returns False."""
+    _clear()
+    tid = _t.add_trigger(agent_id='hermes', trigger_type='task_assigned',
+                         card_id='c1', card_title='Task', list_name='Sprint')
+    assert _t.ack_trigger(tid) is True
+    assert _t.ack_trigger(tid) is False  # second ack
+
+def test_corrupt_json_non_list():
+    """load_triggers handles non-list JSON gracefully."""
+    _clear()
+    # Write a dict instead of a list
+    _t._save_triggers({'not': 'a list'})
+    # load_triggers should return []
+    result = _t.load_triggers()
+    assert result == []
+    # add_trigger should still work
+    tid = _t.add_trigger(agent_id='hermes', trigger_type='task_assigned',
+                         card_id='c1', card_title='After corrupt', list_name='Sprint')
+    assert tid is not None
+
+def test_empty_agent_id_raises():
+    """add_trigger raises ValueError for empty agent_id."""
+    _clear()
+    try:
+        _t.add_trigger(agent_id='', trigger_type='task_assigned')
+        assert False, "Should have raised ValueError"
+    except ValueError:
+        pass
+
+def test_invalid_trigger_type_normalized():
+    """Unknown trigger_type is normalized to 'automation'."""
+    _clear()
+    tid = _t.add_trigger(agent_id='hermes', trigger_type='../../etc/passwd',
+                         card_id='c1', card_title='Test', list_name='Sprint')
+    triggers = _t.load_triggers()
+    assert triggers[0]['trigger_type'] == 'automation'

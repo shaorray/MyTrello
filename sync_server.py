@@ -301,6 +301,10 @@ class MyTrelloHandler(BaseHTTPRequestHandler):
     def do_GET(self):
         parsed = urlparse(self.path)
 
+        if not _check_auth(self.headers):
+            _send_json(self, 401, {'status': 'error', 'message': 'Unauthorized'})
+            return
+
         if parsed.path == '/api/pull':
             # Return the oldest update. Prefer one never delivered; if all
             # pending have been delivered, re-deliver the oldest whose
@@ -371,7 +375,7 @@ class MyTrelloHandler(BaseHTTPRequestHandler):
             except (FileNotFoundError, json.JSONDecodeError):
                 _send_json(self, 200, [])
 
-        elif parsed.path.startswith('/api/triggers'):
+        elif parsed.path == '/api/triggers' or parsed.path.startswith('/api/triggers?'):
             # Return triggers, optionally filtered by agent_id query param.
             from urllib.parse import parse_qs
             qs = parse_qs(parsed.query)
