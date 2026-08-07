@@ -633,6 +633,7 @@ body {
     <input type="file" id="importInput" accept=".json" style="display:none" onchange="importData(event)">
     <button class="header-btn" onclick="showArchive()">📦 Archive</button>
     <button class="header-btn" onclick="showRolesConfig()">⚙️ Roles</button>
+    <button class="header-btn" onclick="showAgentsConfig()">🤖 Agents</button>
     <button class="header-btn" onclick="syncSnapshot()" id="syncBtn" style="background:var(--accent); border-color:var(--accent);">📸 Snapshot</button>
   </div>
 </div>
@@ -756,6 +757,24 @@ body {
 
 <!-- Context menu -->
 <div class="context-menu" id="contextMenu"></div>
+
+<!-- Agents config modal -->
+<div class="modal-overlay" id="agentsModal" onclick="if(event.target===this)this.classList.remove('active')">
+  <div class="modal" style="width:600px" onclick="event.stopPropagation()">
+    <div class="modal-header">
+      <h2>🤖 Agents</h2>
+      <button class="modal-close" onclick="document.getElementById('agentsModal').classList.remove('active')">×</button>
+    </div>
+    <div class="modal-body">
+      <div class="modal-main">
+        <p style="color:var(--text-light); font-size:13px; margin-bottom:12px;">Configure the agents that can be assigned to cards. Each agent has an ID (used as the assignee value), a display name, and an instruction template (sent to the agent when it picks up an assignment via <code>get_assignment()</code>).</p>
+        <div id="agentsConfigFields"></div>
+        <button class="btn btn-primary" style="margin-top:12px;" onclick="addAgentField()">+ Add Agent</button>
+        <button class="btn btn-primary" style="margin-top:12px; margin-left:8px;" onclick="saveAgentsConfig()">Save</button>
+      </div>
+    </div>
+  </div>
+</div>
 
 <script>
 // ===== State =====
@@ -1392,6 +1411,59 @@ function saveRolesConfig() {
   });
   save();
   document.getElementById('rolesModal').classList.remove('active');
+}
+
+// ===== Agents Config =====
+function showAgentsConfig() {
+  const fields = document.getElementById('agentsConfigFields');
+  fields.innerHTML = '';
+  _agents.forEach((a, i) => {
+    addAgentField(a, i);
+  });
+  document.getElementById('agentsModal').classList.add('active');
+}
+
+function addAgentField(existing, idx) {
+  const fields = document.getElementById('agentsConfigFields');
+  const i = idx !== undefined ? idx : fields.children.length;
+  const a = existing || { id: '', name: '', instruction_template: '' };
+  const div = document.createElement('div');
+  div.style.cssText = 'padding:10px; border:1px solid var(--border); border-radius:6px; margin-bottom:8px;';
+  div.innerHTML = `
+    <div style="display:flex; gap:8px; margin-bottom:6px;">
+      <input type="text" placeholder="Agent ID (e.g. openclaw)" value="${escapeHtml(a.id)}" data-agent-field="id" style="flex:1; padding:6px 10px; border:1px solid var(--border); border-radius:4px; background:var(--card-bg); color:var(--text); font-size:13px;">
+      <input type="text" placeholder="Display name" value="${escapeHtml(a.name)}" data-agent-field="name" style="flex:1; padding:6px 10px; border:1px solid var(--border); border-radius:4px; background:var(--card-bg); color:var(--text); font-size:13px;">
+      <button class="btn" style="padding:4px 10px; background:var(--card-bg); color:var(--text); border:1px solid var(--border);" onclick="this.parentElement.parentElement.remove()">🗑</button>
+    </div>
+    <textarea placeholder="Instruction template (sent to agent on get_assignment)" data-agent-field="instruction_template" style="width:100%; min-height:40px; padding:6px 10px; border:1px solid var(--border); border-radius:4px; background:var(--card-bg); color:var(--text); font-size:13px; font-family:inherit;">${escapeHtml(a.instruction_template || '')}</textarea>
+  `;
+  fields.appendChild(div);
+}
+
+function saveAgentsConfig() {
+  const agents = [];
+  document.querySelectorAll('#agentsConfigFields > div').forEach(div => {
+    const id = div.querySelector('[data-agent-field="id"]').value.trim();
+    const name = div.querySelector('[data-agent-field="name"]').value.trim();
+    const tmpl = div.querySelector('[data-agent-field="instruction_template"]').value.trim();
+    if (id) {
+      agents.push({ id, name: name || id, instruction_template: tmpl });
+    }
+  });
+  // Save to server
+  fetch('/api/agents/save', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(agents)
+  }).then(r => r.json()).then(data => {
+    if (data.status === 'ok') {
+      _agents = agents;
+      document.getElementById('agentsModal').classList.remove('active');
+      render();
+    } else {
+      alert('Failed to save: ' + (data.message || 'unknown error'));
+    }
+  }).catch(err => alert('Save failed: ' + err));
 }
 
 // ===== Archive =====

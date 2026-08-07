@@ -66,6 +66,14 @@ ACK_EXPIRE_SECONDS = 24 * 60 * 60
 import uuid as _uuid
 
 
+def _atomic_write_json(path, data):
+    """Write JSON data to path atomically (temp file + os.replace)."""
+    tmp = path + '.tmp'
+    with open(tmp, 'w', encoding='utf-8') as f:
+        json.dump(data, f, indent=2, ensure_ascii=False)
+    os.replace(tmp, path)
+
+
 def _persist_pending():
     """Atomically write the pending queue to disk (best-effort)."""
     try:
@@ -240,6 +248,23 @@ class MyTrelloHandler(BaseHTTPRequestHandler):
                 _send_json(self, 200, {'status': 'ok', 'message': 'Acked'})
             else:
                 _send_json(self, 200, {'status': 'ok', 'message': 'Already acked or unknown'})
+
+        elif parsed.path == '/api/agents/save':
+            data, err = _read_body(self)
+            if err:
+                _send_json(self, 400, {'status': 'error', 'message': err})
+                return
+            if not isinstance(data, list):
+                _send_json(self, 400, {'status': 'error', 'message': 'Expected a list of agents'})
+                return
+            agents_path = os.path.join(SCRIPT_DIR, 'agents.json')
+            try:
+                _atomic_write_json(agents_path, data)
+                _send_json(self, 200, {'status': 'ok', 'message': f'Saved {len(data)} agent(s)'})
+                print(f"🤖 Agents config saved: {len(data)} agent(s)")
+            except Exception as e:
+                _send_json(self, 500, {'status': 'error', 'message': 'Save failed'})
+                print(f"   ⚠️  Agents save error: {e}")
         else:
             _send_json(self, 404, {'status': 'error', 'message': 'Not found'})
 

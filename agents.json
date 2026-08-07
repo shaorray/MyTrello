@@ -1,17 +1,17 @@
 [
   {
+    "id": "openclaw",
+    "name": "OpenClaw",
+    "instruction_template": "Work on this card. Report progress via add_comment. Move to Done when complete."
+  },
+  {
+    "id": "hermes",
+    "name": "Hermes",
+    "instruction_template": "Work on this card. Report progress via add_comment. Move to Done when complete."
+  },
+  {
     "id": "claude-code",
     "name": "Claude Code",
-    "instruction_template": "Work on this card. Report progress via add_comment. Move to Done when complete."
-  },
-  {
-    "id": "codex",
-    "name": "Codex",
-    "instruction_template": "Work on this card. Report progress via add_comment. Move to Done when complete."
-  },
-  {
-    "id": "gemini",
-    "name": "Gemini",
     "instruction_template": "Work on this card. Report progress via add_comment. Move to Done when complete."
   },
   {
