@@ -1,0 +1,6 @@
+[
+  {"id": "claude-code", "name": "Claude Code"},
+  {"id": "codex", "name": "Codex"},
+  {"id": "gemini", "name": "Gemini"},
+  {"id": "opencode", "name": "OpenCode"}
+]

@@ -571,13 +571,14 @@ def search_cards(query: str) -> str:
 @mcp.tool()
 def query_cards(list: str = "", label: str = "", due_before: str = "",
                 due_after: str = "", priority: str = "", author: str = "",
-                overdue: bool = False) -> str:
+                assignee: str = "", overdue: bool = False) -> str:
     """Query cards with filters. Returns a compact, scoped view instead of the full board.
 
     All filters are optional — combine any subset. Examples:
     - query_cards(overdue=True)  — all overdue cards
     - query_cards(list="Done", author="mcp")  — cards I added to Done
     - query_cards(priority="high", due_before="2026-12-31")  — high-priority due soon
+    - query_cards(assignee="claude-code")  — cards assigned to claude-code
 
     Args:
         list: Only cards in this list (exact or fuzzy match)
@@ -586,6 +587,7 @@ def query_cards(list: str = "", label: str = "", due_before: str = "",
         due_after: Only cards due on or after this date (YYYY-MM-DD)
         priority: Only cards with this priority (low/medium/high/critical)
         author: Only cards authored by this agent (e.g. 'mcp', 'daily_sync', 'human')
+        assignee: Only cards assigned to this agent (e.g. 'claude-code')
         overdue: If True, only cards past their due date
     """
     board = _load_board()
@@ -614,6 +616,8 @@ def query_cards(list: str = "", label: str = "", due_before: str = "",
             # Author filter
             if author and (card.get('author') or '') != author:
                 continue
+            if assignee and (card.get('assignee') or '') != assignee:
+                continue
             # Due date filters
             due = card.get('due') or ''
             if due_before and due and due > due_before:
@@ -640,6 +644,8 @@ def query_cards(list: str = "", label: str = "", due_before: str = "",
                 extras.append(f'priority={card["priority"]}')
             if card.get('author'):
                 extras.append(f'by={card["author"]}')
+            if card.get('assignee'):
+                extras.append(f'assignee={card["assignee"]}')
             done = sum(1 for cl in (card.get('checklists') or []) for i in (cl.get('items') or []) if i.get('done'))
             total = sum(1 for cl in (card.get('checklists') or []) for _ in (cl.get('items') or []))
             if total:
@@ -659,6 +665,39 @@ def get_my_cards() -> str:
     if not board:
         return "❌ No board data."
     return query_cards(author=AGENT_ID)
+
+@mcp.tool()
+def get_my_assignments() -> str:
+    """Show all cards assigned to me (this AI agent). The user assigns cards
+    via the Assignee dropdown in the card modal; this tool lets you find
+    your assigned work. Shortcut for query_cards(assignee=current_agent)."""
+    board = _load_board()
+    if not board:
+        return "❌ No board data."
+    return query_cards(assignee=AGENT_ID)
+
+@mcp.tool()
+def set_assignee(card: str, assignee: str = "") -> str:
+    """Assign a card to an agent, or clear the assignment.
+
+    Args:
+        card: Card title to find (exact match preferred, then fuzzy)
+        assignee: Agent ID to assign (e.g. 'claude-code', 'codex'), or empty string to unassign
+    """
+    board = _load_board()
+    if not board:
+        return "❌ No board data."
+    found = find_card(board, card)
+    if not found:
+        return f"❌ Card '{card}' not found."
+    lst, c = found
+    c['assignee'] = assignee
+    save_board(board)
+    append_event(AGENT_ID, 'set_assignee', card_id=c.get('id'), card_title=c['title'],
+                 list_name=lst['name'], details={'assignee': assignee})
+    push_card_update(lst['name'], c['title'], {'assignee': assignee},
+                     f'AI assigned "{c["title"]}" to {assignee or "(unassigned)"}')
+    return f"✅ Assigned '{c['title']}' to '{assignee or '(unassigned)'}'."
 
 @mcp.tool()
 def list_boards() -> str:

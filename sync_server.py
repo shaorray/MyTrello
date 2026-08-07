@@ -307,6 +307,15 @@ class MyTrelloHandler(BaseHTTPRequestHandler):
             # Tell the browser whether a token is in use (does not leak the token).
             _send_json(self, 200, {'token_required': bool(_AUTH_TOKEN)})
 
+        elif parsed.path == '/api/agents':
+            # Return the list of configurable agents from agents.json.
+            agents_path = os.path.join(SCRIPT_DIR, 'agents.json')
+            try:
+                with open(agents_path, 'r', encoding='utf-8') as f:
+                    _send_json(self, 200, json.load(f))
+            except (FileNotFoundError, json.JSONDecodeError):
+                _send_json(self, 200, [])
+
         elif parsed.path == '/' or parsed.path == '/index.html':
             # Serve only index.html — no other files are web-accessible.
             index_path = os.path.join(SCRIPT_DIR, 'index.html')
@@ -349,7 +358,7 @@ def main():
     print(f"🚀 MyTrello server running on http://localhost:{args.port}")
     print(f"   Open http://localhost:{args.port}/index.html in your browser")
     print(f"   Snapshots saved to: {SNAPSHOT_DIR}")
-    print(f"   Endpoints: /snapshot, /api/pull, /api/push, /api/ack, /api/status, /api/diff, /api/config")
+    print(f"   Endpoints: /snapshot, /api/pull, /api/push, /api/ack, /api/status, /api/diff, /api/config, /api/agents")
     if _AUTH_TOKEN:
         print(f"   🔒 Bearer token auth enabled (MYTRELLO_TOKEN)")
     print("-" * 40)

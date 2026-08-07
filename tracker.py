@@ -310,6 +310,7 @@ _CARD_DEFAULTS = {
     'cover_url': None,
     'url': None,
     'author': '',
+    'assignee': '',
 }
 
 
