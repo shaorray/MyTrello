@@ -2062,7 +2062,29 @@ function notifyAgent() {
   // Show a brief toast
   const agentInfo = _agents.find(a => a.id === card.assignee);
   const agentName = agentInfo ? agentInfo.name : card.assignee;
-  showSyncResult('📢 Agent "' + agentName + '" notified.\nIt will pick up this card on its next get_assignment() call.');
+  showSyncResult('📢 Agent "' + agentName + '" notified.\nIt will pick up this card on its next poll_triggers() call.');
+  // Push trigger to sync server
+  fetch('/api/trigger', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({
+      agent_id: card.assignee,
+      trigger_type: 'task_assigned',
+      card_id: card.id || '',
+      card_title: card.title || '',
+      list_name: list.name || '',
+      message: card.instruction || '',
+      actor: 'human'
+    })
+  }).then(r => r.json()).then(data => {
+    if (data.status === 'ok') {
+      console.log('Trigger pushed:', data.trigger_id);
+    } else {
+      console.error('Trigger push failed:', data);
+    }
+  }).catch(err => {
+    console.error('Trigger push error:', err);
+  });
 }
 
 function toggleLabel(labelId) {
@@ -2166,10 +2188,38 @@ function addCommentFromModal() {
   const list = board.lists.find(l => l.id === currentListId);
   const card = list.cards.find(c => c.id === currentCardId);
   if (!card.comments) card.comments = [];
-  card.comments.push({ ts: new Date().toISOString(), agent_id: 'human', text: input.value.trim() });
+  const commentText = input.value.trim();
+  card.comments.push({ ts: new Date().toISOString(), agent_id: 'human', text: commentText });
   input.value = '';
   save();
   renderComments(card);
+  // Check for @agent mentions and push triggers
+  _checkCommentMentions(card, list, commentText);
+}
+
+function _checkCommentMentions(card, list, commentText) {
+  // Scan comment text for @agent_id patterns
+  if (!_agents) return;
+  _agents.forEach(agent => {
+    const mention = '@' + agent.id;
+    if (commentText.toLowerCase().includes(mention.toLowerCase())) {
+      fetch('/api/trigger', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({
+          agent_id: agent.id,
+          trigger_type: 'comment_mention',
+          card_id: card.id || '',
+          card_title: card.title || '',
+          list_name: list.name || '',
+          message: commentText,
+          actor: 'human'
+        })
+      }).then(r => r.json()).then(data => {
+        console.log('Mention trigger pushed for', agent.id, ':', data.trigger_id);
+      }).catch(err => console.error('Mention trigger error:', err));
+    }
+  });
 }
 
 function addChecklist() {

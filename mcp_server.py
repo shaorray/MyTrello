@@ -31,6 +31,11 @@ from tracker import (
 )
 from tracker import _DEFAULT_ALIASES
 from tracker import _acquire_board_lock, BoardLockedError
+from triggers import (
+    add_trigger, poll_triggers as _poll_triggers,
+    ack_trigger as _ack_trigger,
+    get_pending_count as _get_pending_count, triggers_to_text,
+)
 import fcntl as _fcntl
 
 SNAPSHOT_DIR = os.path.join(SCRIPT_DIR, 'snapshots')
@@ -800,6 +805,53 @@ def get_assignment() -> str:
     push_card_update(lst['name'], c['title'], {'notified': False},
                      f'Agent "{AGENT_ID}" picked up assignment: {c["title"]}')
     return '\n'.join(lines)
+
+@mcp.tool()
+def poll_triggers() -> str:
+    """Check for pending triggers assigned to me (this AI agent).
+
+    Triggers are created when a human:
+    - Assigns a card to me and clicks "Notify Agent" in the browser
+    - @mentions me in a comment
+    - An automation pushes a task via the API
+
+    Each trigger contains: trigger_type (task_assigned/comment_mention/automation),
+    card_title, list_name, message, and trigger id.
+
+    After picking up a trigger, use ack_trigger(trigger_id) to mark it as
+    acknowledged. Then use get_board() / add_comment() / move_card() to work
+    the card.
+    """
+    triggers = _poll_triggers(AGENT_ID)
+    if not triggers:
+        return f"No pending triggers for agent '{AGENT_ID}'."
+    lines = [f"🔔 {len(triggers)} pending trigger(s) for agent '{AGENT_ID}':"]
+    lines.append("")
+    for t in triggers:
+        icon = {'task_assigned': '📌', 'comment_mention': '💬',
+                'automation': '🤖'}.get(t.get('trigger_type'), '❓')
+        lines.append(f"{icon} [{t['id']}] {t.get('trigger_type', '?')}")
+        lines.append(f"   Card: {t.get('card_title', '?')} (in {t.get('list_name', '?')})")
+        if t.get('message'):
+            lines.append(f"   Message: {t['message'][:200]}")
+        lines.append(f"   Created: {t.get('created_at', '?')[:19]}")
+        lines.append("")
+    lines.append("Use ack_trigger(trigger_id) to acknowledge a trigger.")
+    lines.append("Then use get_board() or get_assignment() to work the card.")
+    return '\n'.join(lines)
+
+@mcp.tool()
+def ack_trigger(trigger_id: str) -> str:
+    """Acknowledge a trigger by its id. Marks it as picked up so it
+    won't show in future poll_triggers() calls.
+
+    Args:
+        trigger_id: The trigger id returned by poll_triggers()
+    """
+    ok = _ack_trigger(trigger_id)
+    if ok:
+        return f"✅ Trigger '{trigger_id}' acknowledged."
+    return f"❌ Trigger '{trigger_id}' not found or already acknowledged."
 
 @mcp.tool()
 def list_boards() -> str:

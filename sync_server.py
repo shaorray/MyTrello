@@ -37,6 +37,12 @@ os.makedirs(SNAPSHOT_DIR, exist_ok=True)
 
 sys.path.insert(0, SCRIPT_DIR)
 from tracker import save_snapshot, load_snapshots, diff_snapshots, diff_to_text, board_to_text, get_latest_snapshot
+from triggers import (
+    add_trigger as _add_trigger,
+    poll_triggers as _poll_triggers,
+    load_triggers as _load_triggers,
+    get_pending_count as _get_pending_count,
+)
 
 # Optional bearer token. If set, POST endpoints require it.
 _AUTH_TOKEN = os.environ.get('MYTRELLO_TOKEN')
@@ -265,6 +271,30 @@ class MyTrelloHandler(BaseHTTPRequestHandler):
             except Exception as e:
                 _send_json(self, 500, {'status': 'error', 'message': 'Save failed'})
                 print(f"   ⚠️  Agents save error: {e}")
+
+        elif parsed.path == '/api/trigger':
+            # Push a trigger to an agent's queue.
+            # Body: {agent_id, trigger_type, card_id?, card_title?,
+            #         list_name?, message?, actor?}
+            data, err = _read_body(self)
+            if err:
+                _send_json(self, 400, {'status': 'error', 'message': err})
+                return
+            agent_id = data.get('agent_id', '')
+            if not agent_id:
+                _send_json(self, 400, {'status': 'error', 'message': 'agent_id is required'})
+                return
+            tid = _add_trigger(
+                agent_id=agent_id,
+                trigger_type=data.get('trigger_type', 'automation'),
+                card_id=data.get('card_id', ''),
+                card_title=data.get('card_title', ''),
+                list_name=data.get('list_name', ''),
+                message=data.get('message', ''),
+                actor=data.get('actor', 'api'),
+            )
+            _send_json(self, 200, {'status': 'ok', 'trigger_id': tid})
+
         else:
             _send_json(self, 404, {'status': 'error', 'message': 'Not found'})
 
@@ -341,6 +371,20 @@ class MyTrelloHandler(BaseHTTPRequestHandler):
             except (FileNotFoundError, json.JSONDecodeError):
                 _send_json(self, 200, [])
 
+        elif parsed.path.startswith('/api/triggers'):
+            # Return triggers, optionally filtered by agent_id query param.
+            from urllib.parse import parse_qs
+            qs = parse_qs(parsed.query)
+            agent_id = qs.get('agent_id', [None])[0]
+            if agent_id:
+                triggers = _poll_triggers(agent_id)
+            else:
+                triggers = _load_triggers()
+            _send_json(self, 200, {
+                'triggers': triggers,
+                'pending_count': _get_pending_count(agent_id),
+            })
+
         elif parsed.path == '/' or parsed.path == '/index.html':
             # Serve only index.html — no other files are web-accessible.
             index_path = os.path.join(SCRIPT_DIR, 'index.html')
@@ -383,7 +427,7 @@ def main():
     print(f"🚀 MyTrello server running on http://localhost:{args.port}")
     print(f"   Open http://localhost:{args.port}/index.html in your browser")
     print(f"   Snapshots saved to: {SNAPSHOT_DIR}")
-    print(f"   Endpoints: /snapshot, /api/pull, /api/push, /api/ack, /api/status, /api/diff, /api/config, /api/agents")
+    print(f"   Endpoints: /snapshot, /api/pull, /api/push, /api/ack, /api/status, /api/diff, /api/config, /api/agents, /api/trigger, /api/triggers")
     if _AUTH_TOKEN:
         print(f"   🔒 Bearer token auth enabled (MYTRELLO_TOKEN)")
     print("-" * 40)
