@@ -39,6 +39,20 @@ AGENT_ID = os.environ.get('MYTRELLO_AGENT_ID', 'mcp')
 
 mcp = FastMCP("mytrello")
 
+# Default instruction template for agents without one in agents.json
+_DEFAULT_INSTRUCTION = ("Work on this card. Report progress via add_comment. "
+                        "Move to Done when complete.")
+
+def _load_agent_templates():
+    """Read agents.json and return {agent_id: instruction_template}."""
+    path = os.path.join(SCRIPT_DIR, 'agents.json')
+    try:
+        with open(path, 'r', encoding='utf-8') as f:
+            agents = json.load(f)
+        return {a['id']: a.get('instruction_template', '') for a in agents}
+    except (FileNotFoundError, json.JSONDecodeError):
+        return {}
+
 # ===== Helpers =====
 def _load_board():
     """Read the latest board state from disk (latest.json or latest snapshot), normalized."""
@@ -698,6 +712,94 @@ def set_assignee(card: str, assignee: str = "") -> str:
     push_card_update(lst['name'], c['title'], {'assignee': assignee},
                      f'AI assigned "{c["title"]}" to {assignee or "(unassigned)"}')
     return f"✅ Assigned '{c['title']}' to '{assignee or '(unassigned)'}'."
+
+@mcp.tool()
+def get_assignment() -> str:
+    """Pick up my next assignment. Returns the oldest card assigned to me
+    that has been notified (notified=True). Clears the notified flag so
+    subsequent calls return the next one.
+
+    The returned text includes the card content (title, description,
+    due date, priority, labels, checklists) plus the instruction prompt
+    (from the agent's instruction_template in agents.json, then the
+    per-card instruction if set).
+
+    After picking up an assignment:
+    - Use add_comment to report progress or ask questions
+    - Use move_card when done
+    - Use set_due / set_priority / add_checklist_item to update the card
+    """
+    board = _load_board()
+    if not board:
+        return "❌ No board data."
+    # Find the oldest notified card assigned to this agent
+    found = None
+    for lst in board['lists']:
+        for card in lst['cards']:
+            if card.get('assignee') == AGENT_ID and card.get('notified'):
+                found = (lst, card)
+                break
+        if found:
+            break
+    if not found:
+        return "No assignments waiting for you."
+    lst, c = found
+    # Build the assignment prompt
+    lines = [f"📋 ASSIGNMENT: {c['title']}"]
+    lines.append("")
+    lines.append(f"List: {lst['name']}")
+    if c.get('priority'):
+        lines.append(f"Priority: {c['priority']}")
+    if c.get('due'):
+        lines.append(f"Due: {c['due']}")
+    labels = c.get('labels') or []
+    if labels:
+        label_names = ', '.join(l.get('title', l.get('color', '')) for l in labels)
+        lines.append(f"Labels: {label_names}")
+    if c.get('desc'):
+        lines.append(f"Description: {c['desc']}")
+    checklists = c.get('checklists') or []
+    if checklists:
+        lines.append("")
+        lines.append("Checklists:")
+        for cl in checklists:
+            title = cl.get('title', 'Checklist')
+            items = cl.get('items') or []
+            lines.append(f"  {title}:")
+            for item in items:
+                check = '[x]' if item.get('done') else '[ ]'
+                lines.append(f"    {check} {item.get('text', '')}")
+    # Comments (for context / conversation history)
+    comments = c.get('comments') or []
+    if comments:
+        lines.append("")
+        lines.append("Comments:")
+        for cm in comments:
+            who = cm.get('agent_id', 'user')
+            lines.append(f"  [{who}] {cm.get('text', '')}")
+    # Instruction: per-agent template + per-card override
+    lines.append("")
+    lines.append("--- INSTRUCTION ---")
+    templates = _load_agent_templates()
+    template = templates.get(AGENT_ID) or _DEFAULT_INSTRUCTION
+    if template:
+        lines.append(template)
+    card_instruction = c.get('instruction') or ''
+    if card_instruction:
+        lines.append("")
+        lines.append(f"Card-specific instruction: {card_instruction}")
+    lines.append("---")
+    lines.append("")
+    lines.append("Use add_comment to report progress or ask questions.")
+    lines.append("Use move_card to move this card when done.")
+    # Clear the notified flag and save
+    c['notified'] = False
+    save_board(board)
+    append_event(AGENT_ID, 'get_assignment', card_id=c.get('id'), card_title=c['title'],
+                 list_name=lst['name'])
+    push_card_update(lst['name'], c['title'], {'notified': False},
+                     f'Agent "{AGENT_ID}" picked up assignment: {c["title"]}')
+    return '\n'.join(lines)
 
 @mcp.tool()
 def list_boards() -> str:

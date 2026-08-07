@@ -311,6 +311,8 @@ _CARD_DEFAULTS = {
     'url': None,
     'author': '',
     'assignee': '',
+    'instruction': '',
+    'notified': False,
 }
 
 

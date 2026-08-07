@@ -1,6 +1,22 @@
 [
-  {"id": "claude-code", "name": "Claude Code"},
-  {"id": "codex", "name": "Codex"},
-  {"id": "gemini", "name": "Gemini"},
-  {"id": "opencode", "name": "OpenCode"}
+  {
+    "id": "claude-code",
+    "name": "Claude Code",
+    "instruction_template": "Work on this card. Report progress via add_comment. Move to Done when complete."
+  },
+  {
+    "id": "codex",
+    "name": "Codex",
+    "instruction_template": "Work on this card. Report progress via add_comment. Move to Done when complete."
+  },
+  {
+    "id": "gemini",
+    "name": "Gemini",
+    "instruction_template": "Work on this card. Report progress via add_comment. Move to Done when complete."
+  },
+  {
+    "id": "opencode",
+    "name": "OpenCode",
+    "instruction_template": "Work on this card. Report progress via add_comment. Move to Done when complete."
+  }
 ]

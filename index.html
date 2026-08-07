@@ -657,6 +657,10 @@ body {
           <textarea id="modalDesc" placeholder="Add a more detailed description..." onblur="saveCardField('desc', this.value)"></textarea>
         </div>
         <div class="modal-section">
+          <h3>📋 Agent Instruction</h3>
+          <textarea id="modalInstruction" placeholder="Instruction for the assigned agent (optional). When you click Notify Agent, this text is sent along with the card content." onblur="saveCardField('instruction', this.value)"></textarea>
+        </div>
+        <div class="modal-section">
           <h3>☑ Checklist</h3>
           <div id="modalChecklists"></div>
           <button class="modal-sidebar-btn" style="margin-top:8px; width:auto; display:inline-flex;" onclick="addChecklist()">+ Add checklist</button>
@@ -691,6 +695,7 @@ body {
             <option value="">Unassigned</option>
           </select>
         </div>
+        <button class="modal-sidebar-btn" onclick="notifyAgent()" id="notifyAgentBtn" style="background:var(--accent); border-color:var(--accent); display:none;">📢 Notify Agent</button>
         <button class="modal-sidebar-btn" onclick="toggleArchiveCurrent()">📦 Archive Card</button>
         <button class="modal-sidebar-btn danger" onclick="deleteCurrentCard()">🗑 Delete Card</button>
         <div style="height:8px"></div>
@@ -824,6 +829,7 @@ function autoSyncToServer() {
               due: c.due || '', priority: c.priority || '',
               checklists: c.checklists || [], comments: c.comments || [],
               assignee: c.assignee || '',
+              instruction: c.instruction || '', notified: !!c.notified,
               attachments: 0, cover_url: null, url: null
             }))
           }))
@@ -855,6 +861,7 @@ function autoSyncToServer() {
           checklists: c.checklists || [],
           comments: c.comments || [],
           assignee: c.assignee || '',
+          instruction: c.instruction || '', notified: !!c.notified,
           attachments: 0,
           cover_url: null,
           url: null
@@ -1057,6 +1064,7 @@ function syncSnapshot() {
             due: c.due || '', priority: c.priority || '',
             checklists: c.checklists || [], comments: c.comments || [],
             assignee: c.assignee || '',
+            instruction: c.instruction || '', notified: !!c.notified,
             attachments: 0, cover_url: null, url: null
           }))
         }))
@@ -1088,6 +1096,7 @@ function syncSnapshot() {
         checklists: c.checklists || [],
         comments: c.comments || [],
         assignee: c.assignee || '',
+        instruction: c.instruction || '', notified: !!c.notified,
         attachments: 0,
         cover_url: null,
         url: null
@@ -1223,6 +1232,8 @@ function applyRemoteUpdate(data) {
           if (rc.checklists !== undefined) existing.checklists = rc.checklists;
           if (rc.comments !== undefined) existing.comments = rc.comments;
           if (rc.assignee !== undefined) existing.assignee = rc.assignee;
+          if (rc.instruction !== undefined) existing.instruction = rc.instruction;
+          if (rc.notified !== undefined) existing.notified = rc.notified;
         }
       });
     } else {
@@ -1537,7 +1548,8 @@ function render() {
       if (card.assignee) {
         const agentInfo = _agents.find(a => a.id === card.assignee);
         const agentName = agentInfo ? agentInfo.name : card.assignee;
-        badgesHtml += `<span class="card-badge" style="background:var(--accent); color:#fff;">👤 ${escapeHtml(agentName)}</span>`;
+        const notifIcon = card.notified ? ' 🔔' : '';
+        badgesHtml += `<span class="card-badge" style="background:var(--accent); color:#fff;">👤 ${escapeHtml(agentName)}${notifIcon}</span>`;
       }
       if (badgesHtml) badgesHtml = `<div class="card-badges">${badgesHtml}</div>`;
 
@@ -1849,6 +1861,7 @@ function openCardModal(listId, cardId) {
   titleEl.textContent = card.title;
 
   document.getElementById('modalDesc').value = card.desc || '';
+  document.getElementById('modalInstruction').value = card.instruction || '';
   document.getElementById('modalDueDate').value = card.due || '';
   document.getElementById('modalPriority').value = card.priority || '';
 
@@ -1858,6 +1871,23 @@ function openCardModal(listId, cardId) {
   assigneeSelect.innerHTML = '<option value="">Unassigned</option>' +
     _agents.map(a => `<option value="${escapeHtml(a.id)}">${escapeHtml(a.name || a.id)}</option>`).join('');
   assigneeSelect.value = currentAssignee;
+
+  // Show/hide Notify Agent button and its state
+  const notifyBtn = document.getElementById('notifyAgentBtn');
+  if (currentAssignee) {
+    notifyBtn.style.display = '';
+    if (card.notified) {
+      notifyBtn.textContent = '✅ Agent Notified';
+      notifyBtn.disabled = true;
+      notifyBtn.style.opacity = '0.6';
+    } else {
+      notifyBtn.textContent = '📢 Notify Agent';
+      notifyBtn.disabled = false;
+      notifyBtn.style.opacity = '1';
+    }
+  } else {
+    notifyBtn.style.display = 'none';
+  }
 
   // Badges at top
   let badgesHtml = '';
@@ -1929,7 +1959,38 @@ function saveCardField(field, value) {
   if (card) {
     card[field] = value;
     save();
+    // If assignee changed, show/hide the notify button
+    if (field === 'assignee') {
+      const notifyBtn = document.getElementById('notifyAgentBtn');
+      if (value) {
+        notifyBtn.style.display = '';
+        notifyBtn.textContent = '📢 Notify Agent';
+        notifyBtn.disabled = false;
+        notifyBtn.style.opacity = '1';
+      } else {
+        notifyBtn.style.display = 'none';
+      }
+    }
   }
+}
+
+function notifyAgent() {
+  if (!currentCardId || !currentListId) return;
+  const board = getCurrentBoard();
+  const list = board.lists.find(l => l.id === currentListId);
+  const card = list.cards.find(c => c.id === currentCardId);
+  if (!card || !card.assignee) return;
+  card.notified = true;
+  save();
+  // Update button state
+  const btn = document.getElementById('notifyAgentBtn');
+  btn.textContent = '✅ Agent Notified';
+  btn.disabled = true;
+  btn.style.opacity = '0.6';
+  // Show a brief toast
+  const agentInfo = _agents.find(a => a.id === card.assignee);
+  const agentName = agentInfo ? agentInfo.name : card.assignee;
+  showSyncResult('📢 Agent "' + agentName + '" notified.\nIt will pick up this card on its next get_assignment() call.');
 }
 
 function toggleLabel(labelId) {
