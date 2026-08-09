@@ -71,7 +71,7 @@ def render_task_md(card, list_name):
         'author': card.get('author', ''),
         'notified': bool(card.get('notified', False)),
         'list': list_name,
-        'updated_at': datetime.now().isoformat(),
+        'updated_at': card.get('updated_at', '') or datetime.now().isoformat(),
     }
     lines = ['---']
     for k, v in fm.items():
@@ -197,6 +197,7 @@ def parse_task_md(content):
         'assignee': str(fm.get('assignee', '')),
         'author': str(fm.get('author', '')),
         'notified': bool(fm.get('notified', False)),
+        'updated_at': str(fm.get('updated_at', '')),
         'attachments': 0,
         'cover_url': None,
         'url': None,
@@ -500,6 +501,8 @@ class Reconciler:
             found['notified'] = card.get('notified', found.get('notified', False))
             found['priority'] = card.get('priority', found.get('priority', ''))
             found['due'] = card.get('due', found.get('due', ''))
+            # Preserve updated_at from the file to prevent re-render loops
+            found['updated_at'] = card.get('updated_at', found.get('updated_at', ''))
         
         # Save board + re-render the task file in canonical form
         try:
