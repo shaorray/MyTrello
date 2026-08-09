@@ -84,6 +84,10 @@ def render_task_md(card, list_name):
                 lines.append(f'{k}: []')
         elif isinstance(v, bool):
             lines.append(f'{k}: {str(v).lower()}')
+        elif isinstance(v, str) and (':' in v or '#' in v or v.startswith('-') or v.startswith('!') or v.startswith('&') or v.startswith('*') or v.startswith('?') or v.startswith('|') or v.startswith('>') or v.startswith('%') or v.startswith('@') or v.startswith('`')):
+            # Quote strings that contain YAML-special characters
+            escaped = v.replace("'", "''")
+            lines.append(f"{k}: '{escaped}'")
         elif v:
             lines.append(f'{k}: {v}')
         else:
@@ -444,7 +448,27 @@ class Reconciler:
                 # Don't adopt as a new card. Update shadow to match current content.
                 self.shadow.put(rel, h, card.get('id', ''), list_name)
                 return False
-            # Genuinely new task file created by an agent → adopt
+            # Genuinely new task file created by an agent → adopt.
+            # But first, check if a card with the same title already exists
+            # anywhere on the board — if so, this is a stale duplicate file,
+            # not a genuine new task. Delete it and update shadow.
+            if card['title']:
+                t = card['title'].lower()
+                for lst in board.get('lists', []):
+                    for c in lst.get('cards', []):
+                        if c.get('title', '').lower() == t:
+                            # Stale duplicate — card exists with different ID.
+                            # Re-render the existing card's file and delete this one.
+                            existing_fname = re.sub(r'[^A-Za-z0-9_\-]', '_', c.get('id', '')) + '.md'
+                            if existing_fname != rel:
+                                # Delete the stale file
+                                try:
+                                    os.remove(os.path.join(TASKS_DIR, rel))
+                                except OSError:
+                                    pass
+                                self.shadow.drop(rel)
+                                print(f"🗑️  Deleted stale duplicate: {rel} (card '{card['title']}' already exists as {c.get('id')})")
+                                return False
             target_list = _column_to_list(column, board)
             if not target_list:
                 target_list = board['lists'][0]['name'] if board['lists'] else 'Backlog'
@@ -545,14 +569,19 @@ def render_all_tasks(board):
     rename card IDs — that was causing duplicates when the reconcile loop
     couldn't match the new ID back to the board card.
     
-    Cards with duplicate IDs are skipped after the first occurrence to
-    prevent the reconcile loop from adopting them as new cards.
+    Cards with duplicate IDs OR duplicate titles are skipped after the
+    first occurrence to prevent the reconcile loop from adopting them as
+    new cards. This is the root cause of card duplication: when two cards
+    have the same title, the title-match fallback in _ingest() matches the
+    wrong card, and the orphaned file gets adopted as a new card on the
+    next cycle.
     """
     if not os.path.isdir(TASKS_DIR):
         os.makedirs(TASKS_DIR, exist_ok=True)
     shadow = TaskShadow()
     seen = set()
     rendered_ids = set()  # track which card IDs we've already rendered
+    rendered_titles = set()  # track which titles we've already rendered
     for lst in board.get('lists', []):
         for card in lst.get('cards', []):
             cid = card.get('id', '')
@@ -560,7 +589,13 @@ def render_all_tasks(board):
                 continue  # skip cards without IDs
             if cid in rendered_ids:
                 continue  # skip duplicate ID — already rendered another card with this ID
+            title_key = card.get('title', '').lower().strip()
+            if title_key and title_key in rendered_titles:
+                # Skip duplicate title — would cause reconcile to match wrong card
+                continue
             rendered_ids.add(cid)
+            if title_key:
+                rendered_titles.add(title_key)
             # Sanitize the ID for use as a filename
             safe_id = re.sub(r'[^A-Za-z0-9_\-]', '_', cid)
             fname = f'{safe_id}.md'

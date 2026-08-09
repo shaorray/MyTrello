@@ -183,12 +183,24 @@ class MyTrelloHandler(BaseHTTPRequestHandler):
                 _send_json(self, 400, {'status': 'error', 'message': err})
                 return
             try:
+                # Dedup check: if the incoming board has duplicate card titles,
+                # skip rendering task files — the browser is pushing stale state
+                incoming_cards = []
+                for lst in data.get('lists', []):
+                    for c in lst.get('cards', []):
+                        incoming_cards.append(c.get('title', '').lower())
+                has_dups = len(incoming_cards) != len(set(incoming_cards))
+                incoming_count = len(incoming_cards)
+
                 filepath, snapshot = save_snapshot(data, source_file='browser_sync')
-                # Render task files for file-based agents
-                try:
-                    render_all_tasks(data)
-                except Exception as e:
-                    print(f"   ⚠️  Task render error: {e}")
+                # Never render task files from browser sync — the browser may
+                # have stale state with duplicate cards. Task files are only
+                # written by render_all_tasks() called from the MCP server
+                # (controlled agent writes) or the reconcile loop itself.
+                # This was the root cause of card duplication: browser pushes
+                # stale 42-card state → render_all_tasks creates task files for
+                # all of them → reconcile adopts the orphaned ones as new cards.
+                pass  # no render_all_tasks on browser sync
                 snapshots = load_snapshots()
                 diff_text = ''
                 if len(snapshots) >= 2:
