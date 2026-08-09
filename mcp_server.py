@@ -106,6 +106,12 @@ def save_board(board):
         save_snapshot(board, source_file='mcp_write', author=AGENT_ID)
     except (BoardLockedError, Exception):
         pass  # snapshot is best-effort; latest.json is the primary store
+    # Render task files for file-based agents (no MCP needed)
+    try:
+        from reconcile import render_all_tasks
+        render_all_tasks(board)
+    except Exception:
+        pass  # task file rendering is best-effort
 
 def _new_id(prefix):
     """Generate a unique card id with timestamp + random suffix."""

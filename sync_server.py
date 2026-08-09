@@ -36,13 +36,14 @@ SNAPSHOT_DIR = os.path.join(SCRIPT_DIR, 'snapshots')
 os.makedirs(SNAPSHOT_DIR, exist_ok=True)
 
 sys.path.insert(0, SCRIPT_DIR)
-from tracker import save_snapshot, load_snapshots, diff_snapshots, diff_to_text, board_to_text, get_latest_snapshot
+from tracker import save_snapshot, load_snapshots, diff_snapshots, diff_to_text, board_to_text, get_latest_snapshot, normalize_board
 from triggers import (
     add_trigger as _add_trigger,
     poll_triggers as _poll_triggers,
     load_triggers as _load_triggers,
     get_pending_count as _get_pending_count,
 )
+from reconcile import start_reconciler, stop_reconciler, render_all_tasks
 
 # Optional bearer token. If set, POST endpoints require it.
 _AUTH_TOKEN = os.environ.get('MYTRELLO_TOKEN')
@@ -183,6 +184,11 @@ class MyTrelloHandler(BaseHTTPRequestHandler):
                 return
             try:
                 filepath, snapshot = save_snapshot(data, source_file='browser_sync')
+                # Render task files for file-based agents
+                try:
+                    render_all_tasks(data)
+                except Exception as e:
+                    print(f"   ⚠️  Task render error: {e}")
                 snapshots = load_snapshots()
                 diff_text = ''
                 if len(snapshots) >= 2:
@@ -426,11 +432,15 @@ def main():
     # Restore undelivered pending updates from disk.
     _load_pending()
     _prune_expired(datetime.now().isoformat())
+    
+    # Start the file-based agent reconcile loop
+    start_reconciler()
 
     server = ThreadingHTTPServer(('127.0.0.1', args.port), MyTrelloHandler)
     print(f"🚀 MyTrello server running on http://localhost:{args.port}")
     print(f"   Open http://localhost:{args.port}/index.html in your browser")
     print(f"   Snapshots saved to: {SNAPSHOT_DIR}")
+    print(f"   Task files: {os.path.join(SCRIPT_DIR, 'tasks')}/")
     print(f"   Endpoints: /snapshot, /api/pull, /api/push, /api/ack, /api/status, /api/diff, /api/config, /api/agents, /api/trigger, /api/triggers")
     if _AUTH_TOKEN:
         print(f"   🔒 Bearer token auth enabled (MYTRELLO_TOKEN)")
@@ -440,6 +450,7 @@ def main():
         server.serve_forever()
     except KeyboardInterrupt:
         print("\n👋 Server stopped.")
+        stop_reconciler()
         _persist_pending()
         server.server_close()
 
