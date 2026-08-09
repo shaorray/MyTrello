@@ -409,20 +409,41 @@ class Reconciler:
         sh = self.shadow.get(rel)
         is_new = sh is None
         
-        # Find the card on the board by id or title
+        # Find the card on the board by id (exact match)
         found = None
         found_list = None
         for lst in board.get('lists', []):
             for c in lst.get('cards', []):
-                if c.get('id') == card['id'] or (card['id'] and c.get('id') == card['id']):
+                if c.get('id') == card['id']:
                     found = c
                     found_list = lst
                     break
             if found:
                 break
         
+        # If not found by ID, try by title (case-insensitive) to avoid duplicates
+        if not found and card['title']:
+            t = card['title'].lower()
+            for lst in board.get('lists', []):
+                for c in lst.get('cards', []):
+                    if c.get('title', '').lower() == t:
+                        found = c
+                        found_list = lst
+                        break
+                if found:
+                    break
+        
         if not found:
-            # New task file → adopt: add to the appropriate list
+            # Only adopt if the shadow has NO record of this file (i.e. it
+            # was genuinely created by an agent, not orphaned by render_all_tasks
+            # skipping a duplicate). If shadow knows about it, it was a
+            # software-written file that got orphaned — just update the shadow.
+            if sh is not None:
+                # File was software-written but its card was removed (dedup).
+                # Don't adopt as a new card. Update shadow to match current content.
+                self.shadow.put(rel, h, card.get('id', ''), list_name)
+                return False
+            # Genuinely new task file created by an agent → adopt
             target_list = _column_to_list(column, board)
             if not target_list:
                 target_list = board['lists'][0]['name'] if board['lists'] else 'Backlog'
@@ -515,27 +536,37 @@ class Reconciler:
 # ===== Render all task files from board =====
 
 def render_all_tasks(board):
-    """Write all cards as task files. Called after a board sync/snapshot."""
+    """Write all cards as task files. Called after a board sync/snapshot.
+    
+    Uses the card's existing ID as the filename (sanitized). Does NOT
+    rename card IDs — that was causing duplicates when the reconcile loop
+    couldn't match the new ID back to the board card.
+    
+    Cards with duplicate IDs are skipped after the first occurrence to
+    prevent the reconcile loop from adopting them as new cards.
+    """
     if not os.path.isdir(TASKS_DIR):
         os.makedirs(TASKS_DIR, exist_ok=True)
     shadow = TaskShadow()
     seen = set()
-    counter = 1
+    rendered_ids = set()  # track which card IDs we've already rendered
     for lst in board.get('lists', []):
         for card in lst.get('cards', []):
-            tid = card.get('id') or f'TASK-{counter:04d}'
-            if not _TASK_ID_RE.match(tid):
-                # Assign a canonical task ID
-                tid = f'TASK-{counter:04d}'
-                card['id'] = tid
-            fname = f'{tid}.md'
+            cid = card.get('id', '')
+            if not cid:
+                continue  # skip cards without IDs
+            if cid in rendered_ids:
+                continue  # skip duplicate ID — already rendered another card with this ID
+            rendered_ids.add(cid)
+            # Sanitize the ID for use as a filename
+            safe_id = re.sub(r'[^A-Za-z0-9_\-]', '_', cid)
+            fname = f'{safe_id}.md'
             fpath = os.path.join(TASKS_DIR, fname)
             content = render_task_md(card, lst['name'])
             _atomic_write(fpath, content)
             h = _sha256(content)
-            shadow.put(fname, h, tid, lst['name'])
+            shadow.put(fname, h, cid, lst['name'])
             seen.add(fname)
-            counter += 1
     # Remove stale task files not on the board
     for fname in list(shadow.entries.keys()):
         if fname not in seen and fname != 'AGENTS.md':
