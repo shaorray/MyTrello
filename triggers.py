@@ -10,7 +10,14 @@ Each trigger has:
 Trigger types:
   task_assigned    — human assigned a card and clicked "Notify Agent"
   comment_mention  — human @mentioned an agent in a comment
+  chat             — human sent a direct message to an agent from the card modal
   automation       — external automation pushed a trigger via API
+
+Trigger statuses:
+  pending         — waiting for an agent to pick it up
+  acknowledged    — agent picked it up (or the LLM bridge replied)
+  failed          — the LLM bridge attempted it but the LLM call failed
+                    (error message stored in the 'error' field)
 """
 
 import json, os, uuid, fcntl
@@ -74,7 +81,7 @@ def add_trigger(agent_id, trigger_type, card_id='', card_title='',
     if not agent_id:
         raise ValueError("agent_id is required")
     # Validate trigger_type against known set
-    valid_types = {'task_assigned', 'comment_mention', 'automation'}
+    valid_types = {'task_assigned', 'comment_mention', 'chat', 'automation'}
     if trigger_type not in valid_types:
         trigger_type = 'automation'
     triggers = load_triggers()
@@ -117,9 +124,27 @@ def ack_trigger(trigger_id):
     triggers = load_triggers()
     for t in triggers:
         if t.get('id') == trigger_id:
-            if t.get('status') == 'acknowledged':
-                return False  # already acknowledged — idempotent no-op
+            if t.get('status') != 'pending':
+                return False  # already acknowledged or failed — no-op
             t['status'] = 'acknowledged'
+            t['acknowledged_at'] = datetime.now().isoformat()
+            _save_triggers(triggers)
+            return True
+    return False
+
+
+@_with_lock
+def mark_failed(trigger_id, error):
+    """Mark a trigger as failed (e.g. the LLM bridge could not reach an LLM).
+    Stores the error message so the UI can show why. Returns True if found
+    and was still pending."""
+    triggers = load_triggers()
+    for t in triggers:
+        if t.get('id') == trigger_id:
+            if t.get('status') != 'pending':
+                return False  # already acked/failed — no-op
+            t['status'] = 'failed'
+            t['error'] = str(error)[:500]
             t['acknowledged_at'] = datetime.now().isoformat()
             _save_triggers(triggers)
             return True
@@ -154,6 +179,7 @@ def triggers_to_text(triggers):
     lines = [f"📋 {len(triggers)} pending trigger(s):"]
     for t in triggers:
         icon = {'task_assigned': '📌', 'comment_mention': '💬',
+                'chat': '✉️',
                 'automation': '🤖'}.get(t.get('trigger_type'), '❓')
         lines.append(f"  {icon} [{t['id']}] {t.get('trigger_type', '?')}")
         lines.append(f"    Card: {t.get('card_title', '?')} (in {t.get('list_name', '?')})")
