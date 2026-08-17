@@ -44,6 +44,7 @@ from triggers import (
     get_pending_count as _get_pending_count,
 )
 from reconcile import start_reconciler, stop_reconciler, render_all_tasks
+from llm_bridge import worker_loop as _llm_worker_loop, llm_config_summary as _llm_config_summary
 
 # Optional bearer token. If set, POST endpoints require it.
 _AUTH_TOKEN = os.environ.get('MYTRELLO_TOKEN')
@@ -127,6 +128,25 @@ def _prune_expired(now_iso):
         _pending_queue.extend(kept)
     if dropped:
         print(f"   Dropped {dropped} expired pending update(s) (>24h unacked)")
+
+
+def _enqueue_llm_update(update):
+    """Push callback for the LLM bridge worker: enqueue an update for the
+    browser exactly like POST /api/push does, without an HTTP round-trip."""
+    item = {
+        'update_id': _uuid.uuid4().hex,
+        'timestamp': datetime.now().isoformat(),
+        'type': update.get('type', 'card_update'),
+        'board': update.get('board'),
+        'message': update.get('message', ''),
+        'delivered_at': None,
+    }
+    with _pending_lock:
+        _pending_queue.append(item)
+        while len(_pending_queue) > MAX_PENDING:
+            _pending_queue.popleft()
+    _persist_pending()
+    print(f"\n🤖 LLM bridge pushed update for browser: {item['message']} (id={item['update_id'][:8]}, queue depth: {len(_pending_queue)})")
 
 
 def _check_auth(headers):
@@ -393,6 +413,11 @@ class MyTrelloHandler(BaseHTTPRequestHandler):
             except (FileNotFoundError, json.JSONDecodeError):
                 _send_json(self, 200, [])
 
+        elif parsed.path == '/api/llm/status':
+            # Expose the LLM bridge config (no secrets) so the UI can show
+            # whether agents will auto-reply.
+            _send_json(self, 200, _llm_config_summary())
+
         elif parsed.path == '/api/triggers' or parsed.path.startswith('/api/triggers?'):
             # Return triggers, optionally filtered by agent_id query param.
             from urllib.parse import parse_qs
@@ -453,9 +478,18 @@ def main():
     print(f"   Open http://localhost:{args.port}/index.html in your browser")
     print(f"   Snapshots saved to: {SNAPSHOT_DIR}")
     print(f"   Task files: {os.path.join(SCRIPT_DIR, 'tasks')}/")
-    print(f"   Endpoints: /snapshot, /api/pull, /api/push, /api/ack, /api/status, /api/diff, /api/config, /api/agents, /api/trigger, /api/triggers")
+    print(f"   Endpoints: /snapshot, /api/pull, /api/push, /api/ack, /api/status, /api/diff, /api/config, /api/agents, /api/trigger, /api/triggers, /api/llm/status")
     if _AUTH_TOKEN:
         print(f"   🔒 Bearer token auth enabled (MYTRELLO_TOKEN)")
+
+    # Start the LLM bridge worker so assigned cards get an AI reply.
+    _llm_stop = threading.Event()
+    threading.Thread(
+        target=_llm_worker_loop,
+        kwargs={'push_callback': _enqueue_llm_update, 'stop_event': _llm_stop},
+        daemon=True,
+    ).start()
+
     print("-" * 40)
 
     try:
@@ -463,6 +497,7 @@ def main():
     except KeyboardInterrupt:
         print("\n👋 Server stopped.")
         stop_reconciler()
+        _llm_stop.set()
         _persist_pending()
         server.server_close()
 

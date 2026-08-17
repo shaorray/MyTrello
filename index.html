@@ -670,6 +670,14 @@ body {
           <h3>💬 Comments</h3>
           <div id="modalComments"></div>
         </div>
+        <div class="modal-section" id="aiSection" style="display:none;">
+          <h3>🤖 AI Agent <span id="aiBridgeTag" style="font-weight:400; font-size:11px; color:var(--text-light);"></span></h3>
+          <div id="aiStatus" style="font-size:13px; color:var(--text-light); margin-bottom:8px; white-space:pre-wrap;"></div>
+          <div style="display:flex; gap:6px;">
+            <input type="text" id="modalAiInput" placeholder="Message the assigned agent..." style="flex:1; padding:6px 10px; border:1px solid var(--border); border-radius:4px; background:var(--card-bg); color:var(--text); font-size:13px;" onkeypress="if(event.key==='Enter')sendToAgent()">
+            <button class="btn btn-primary" style="padding:4px 12px;" onclick="sendToAgent()">Send</button>
+          </div>
+        </div>
       </div>
       <div class="modal-sidebar">
         <div class="modal-section">
@@ -2009,6 +2017,7 @@ function openCardModal(listId, cardId) {
   if (!card.checklists) card.checklists = [];
   renderChecklists(card);
   renderComments(card);
+  renderAiSection(card);
 
   document.getElementById('cardModal').classList.add('active');
   // Focus title for quick editing
@@ -2018,6 +2027,7 @@ function openCardModal(listId, cardId) {
 function closeModal(event) {
   if (event && event.target !== document.getElementById('cardModal')) return;
   document.getElementById('cardModal').classList.remove('active');
+  if (_aiPollTimer) { clearInterval(_aiPollTimer); _aiPollTimer = null; }
   currentCardId = null;
   currentListId = null;
   render();
@@ -2062,7 +2072,9 @@ function notifyAgent() {
   // Show a brief toast
   const agentInfo = _agents.find(a => a.id === card.assignee);
   const agentName = agentInfo ? agentInfo.name : card.assignee;
-  showSyncResult('📢 Agent "' + agentName + '" notified.\nIt will pick up this card on its next poll_triggers() call.');
+  showSyncResult('📢 Agent "' + agentName + '" notified.\nThe AI will reply here as a comment (or pick it up on its next poll_triggers() call).');
+  _setAiStatus('⏳ ' + agentName + ' is working on this card…', '');
+  setTimeout(() => pollAiStatus(card), 1500);
   // Push trigger to sync server
   fetch('/api/trigger', {
     method: 'POST',
@@ -2220,6 +2232,96 @@ function _checkCommentMentions(card, list, commentText) {
       }).catch(err => console.error('Mention trigger error:', err));
     }
   });
+}
+
+// ===== AI Agent section (LLM bridge) =====
+let _aiPollTimer = null;
+
+function _agentName(id) {
+  const a = (_agents || []).find(x => x.id === id);
+  return a ? (a.name || a.id) : id;
+}
+
+function _setAiStatus(text, color) {
+  const el = document.getElementById('aiStatus');
+  if (el) { el.textContent = text; el.style.color = color || 'var(--text-light)'; }
+}
+
+function renderAiSection(card) {
+  const section = document.getElementById('aiSection');
+  if (!section) return;
+  if (!card.assignee) { section.style.display = 'none'; return; }
+  section.style.display = '';
+  // Show which LLM the bridge is using (once per modal open)
+  fetch('/api/llm/status').then(r => r.json()).then(s => {
+    const tag = document.getElementById('aiBridgeTag');
+    if (tag) tag.textContent = s.enabled ? ('· ' + s.provider + ' · ' + s.model) : '· bridge off (MYTRELLO_LLM_DISABLE=1)';
+  }).catch(() => {});
+  _setAiStatus('', '');
+  pollAiStatus(card);
+  if (_aiPollTimer) clearInterval(_aiPollTimer);
+  _aiPollTimer = setInterval(() => pollAiStatus(card), 4000);
+}
+
+function pollAiStatus(card) {
+  if (!card || !card.assignee) return;
+  const agentId = card.assignee;
+  fetch('/api/triggers?agent_id=' + encodeURIComponent(agentId))
+    .then(r => r.json()).then(d => {
+      const mine = (d.triggers || []).filter(t =>
+        (card.id && t.card_id === card.id) ||
+        (t.card_title && card.title && String(t.card_title).toLowerCase() === String(card.title).toLowerCase())
+      );
+      if (mine.length === 0) {
+        _setAiStatus('💬 ' + _agentName(agentId) + ' is assigned to this card. Click 📢 Notify Agent, or send a message below.', '');
+        return;
+      }
+      const last = mine[mine.length - 1];
+      if (last.status === 'pending') _setAiStatus('⏳ ' + _agentName(agentId) + ' is working on this card…', '');
+      else if (last.status === 'acknowledged') _setAiStatus('✅ ' + _agentName(agentId) + ' replied — see the comment below.', '');
+      else if (last.status === 'failed') _setAiStatus('❌ ' + _agentName(agentId) + ' could not reply: ' + escapeHtml(last.error || 'unknown error'), '#ff6b6b');
+      else _setAiStatus('💬 ' + _agentName(agentId) + ' · status: ' + last.status, '');
+    }).catch(() => {});
+}
+
+function sendToAgent() {
+  if (!currentCardId || !currentListId) return;
+  const board = getCurrentBoard();
+  const list = board.lists.find(l => l.id === currentListId);
+  const card = list.cards.find(c => c.id === currentCardId);
+  if (!card) return;
+  if (!card.assignee) { showSyncResult('⚠️ Assign an agent to this card first.'); return; }
+  const input = document.getElementById('modalAiInput');
+  const text = input.value.trim();
+  if (!text) return;
+  input.value = '';
+  // Record the human message as a comment so the context is visible
+  if (!card.comments) card.comments = [];
+  card.comments.push({ ts: new Date().toISOString(), agent_id: 'human', text: text });
+  save();
+  renderComments(card);
+  // Push a chat trigger — the LLM bridge picks it up and replies as a comment
+  fetch('/api/trigger', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({
+      agent_id: card.assignee,
+      trigger_type: 'chat',
+      card_id: card.id || '',
+      card_title: card.title || '',
+      list_name: list.title || '',
+      message: text,
+      actor: 'human'
+    })
+  }).then(r => r.json()).then(data => {
+    if (data.status === 'ok') {
+      showSyncResult('✉️ Sent to ' + _agentName(card.assignee) + ' — the reply will appear as a comment.');
+      _setAiStatus('⏳ Waiting for ' + _agentName(card.assignee) + '…', '');
+      setTimeout(() => pollAiStatus(card), 1500);
+    } else {
+      showSyncResult('⚠️ Send failed: ' + JSON.stringify(data));
+    }
+  }).catch(err => showSyncResult('⚠️ Send error: ' + err));
 }
 
 function addChecklist() {

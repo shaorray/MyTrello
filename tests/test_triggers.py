@@ -167,3 +167,28 @@ def test_invalid_trigger_type_normalized():
                          card_id='c1', card_title='Test', list_name='Sprint')
     triggers = _t.load_triggers()
     assert triggers[0]['trigger_type'] == 'automation'
+
+def test_chat_trigger_type_accepted():
+    """'chat' (UI → agent direct message) is a valid trigger type."""
+    _clear()
+    tid = _t.add_trigger(agent_id='hermes', trigger_type='chat',
+                         card_id='c1', card_title='Test', list_name='Sprint',
+                         message='Are you there?')
+    triggers = _t.load_triggers()
+    assert triggers[0]['trigger_type'] == 'chat'
+    assert triggers[0]['message'] == 'Are you there?'
+
+def test_mark_failed():
+    """mark_failed stores an error and only works on pending triggers."""
+    _clear()
+    tid = _t.add_trigger(agent_id='hermes', trigger_type='task_assigned',
+                         card_id='c1', card_title='Test', list_name='Sprint')
+    assert _t.mark_failed(tid, 'LLM unreachable') is True
+    stored = _t.load_triggers()[0]
+    assert stored['status'] == 'failed'
+    assert stored['error'] == 'LLM unreachable'
+    # Marking an already-failed trigger is a no-op
+    assert _t.mark_failed(tid, 'again') is False
+    # Acking a failed trigger is a no-op too
+    assert _t.ack_trigger(tid) is False
+    assert _t.load_triggers()[0]['status'] == 'failed'
