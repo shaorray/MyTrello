@@ -20,3 +20,5 @@ agents.json
 *.bak
 *.pre-scrum.bak
 *.migrated
+results/
+automation.log
