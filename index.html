@@ -611,9 +611,104 @@ body {
 .color-swatch:hover { transform: scale(1.1); }
 .color-swatch.selected { border-color: var(--text); }
 
+/* ===== Scrum layout: sidebar calendar + search + sprint columns ===== */
+.app-shell { display: flex; min-height: calc(100vh - 56px); }
+
+.sidebar {
+  width: 250px; min-width: 250px;
+  background: rgba(0,0,0,0.35);
+  border-right: 1px solid var(--border);
+  padding: 14px 12px;
+  position: sticky; top: 56px;
+  height: calc(100vh - 56px);
+  overflow-y: auto;
+}
+.sidebar h3 {
+  font-size: 12px; text-transform: uppercase; letter-spacing: 1px;
+  color: var(--text-light); margin: 14px 0 8px;
+}
+.sidebar h3:first-child { margin-top: 0; }
+
+/* week calendar */
+.cal-nav { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+.cal-nav button {
+  background: var(--list-bg); color: var(--text); border: 1px solid var(--border);
+  border-radius: 4px; padding: 3px 9px; cursor: pointer; font-size: 14px;
+}
+.cal-nav button:hover { background: var(--accent); border-color: var(--accent); }
+.cal-title { font-size: 14px; font-weight: 600; }
+.cal-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 3px; }
+.cal-dow { font-size: 10px; text-align: center; color: var(--text-light); padding: 2px 0; }
+.cal-day {
+  aspect-ratio: 1; border-radius: 6px; font-size: 12px; cursor: pointer;
+  display: flex; align-items: center; justify-content: center;
+  background: var(--card-bg); color: var(--text); border: 1px solid transparent;
+  transition: background 0.15s, border-color 0.15s;
+}
+.cal-day:hover { background: var(--accent); }
+.cal-day.other { opacity: 0.3; }
+.cal-day.today { border-color: var(--accent); }
+.cal-day.selected { background: var(--accent); font-weight: 700; }
+.cal-day.has-sprint::after {
+  content: ''; width: 5px; height: 5px; border-radius: 50%;
+  background: var(--success); position: absolute; transform: translate(9px, 9px);
+}
+.cal-day { position: relative; }
+
+.sprint-list { display: flex; flex-direction: column; gap: 6px; }
+.sprint-item {
+  background: var(--card-bg); border: 1px solid var(--border); border-radius: 6px;
+  padding: 8px 10px; cursor: pointer; font-size: 13px;
+}
+.sprint-item:hover { border-color: var(--accent); }
+.sprint-item.selected { border-color: var(--accent); background: rgba(94,114,228,0.18); }
+.sprint-item .wk { color: var(--text-light); font-size: 11px; }
+.sprint-item .st { float: right; font-size: 10px; padding: 1px 6px; border-radius: 8px; }
+.st-draft { background: #5a4a1a; color: #ffd966; }
+.st-active { background: #1a4a2a; color: #7be3a0; }
+.st-closed { background: #3a3a3a; color: #aaa; }
+
+/* search in header */
+.search-box { position: relative; }
+.search-box input {
+  padding: 6px 10px 6px 30px; width: 220px;
+  border: 1px solid var(--border); border-radius: 16px;
+  background: var(--list-bg); color: var(--text); font-size: 13px; outline: none;
+}
+.search-box input:focus { border-color: var(--accent); width: 280px; transition: width 0.2s; }
+.search-box::before { content: '🔍'; position: absolute; left: 9px; top: 6px; font-size: 12px; }
+
+/* sprint columns */
+.board-wrap { flex: 1; min-width: 0; }
+.board.scrum { min-height: calc(100vh - 56px); flex-wrap: nowrap; }
+.board.scrum .list { flex: 1 1 0; min-width: 240px; max-width: 420px; }
+.board.scrum .list-tier1 { border-top: 3px solid var(--accent); }
+.board.scrum .list-other { border-top: 3px solid #9b59b6; }
+.board.scrum .list-done  { border-top: 3px solid var(--success); }
+.board.scrum .list-hold  { border-top: 3px solid #e67e22; }
+.board.scrum .list-proposed { border-top: 3px dashed #ffd966; }
+.list-count { font-size: 11px; background: rgba(255,255,255,0.1); border-radius: 10px; padding: 1px 8px; margin-right: 6px; }
+.card .pts {
+  float: right; font-size: 11px; background: rgba(94,114,228,0.35);
+  border-radius: 10px; padding: 1px 6px; margin-left: 6px;
+}
+.card .wk-tag { font-size: 10px; color: var(--text-light); margin-left: 6px; }
+.card.proposed { border-left: 3px solid #ffd966; }
+
+.sprint-banner {
+  margin: 12px 20px 0; padding: 12px 16px; border-radius: var(--radius);
+  background: linear-gradient(90deg, rgba(94,114,228,0.25), rgba(94,114,228,0.05));
+  border: 1px solid rgba(94,114,228,0.4);
+}
+.sprint-banner h2 { font-size: 16px; margin-bottom: 4px; }
+.sprint-banner p { font-size: 13px; color: var(--text-light); }
+.sprint-banner button { margin-top: 8px; }
+.empty-col { color: var(--text-light); font-size: 12px; text-align: center; padding: 10px; }
+
 /* Responsive */
 @media (max-width: 768px) {
   .header h1 { font-size: 16px; }
+  .sidebar { display: none; }
   .board { padding: 12px; gap: 8px; }
   .list, .add-list { width: 260px; min-width: 260px; }
   .modal-body { flex-direction: column; }
@@ -634,11 +729,28 @@ body {
     <button class="header-btn" onclick="showArchive()">📦 Archive</button>
     <button class="header-btn" onclick="showRolesConfig()">⚙️ Roles</button>
     <button class="header-btn" onclick="showAgentsConfig()">🤖 Agents</button>
+    <div class="search-box"><input type="text" id="searchInput" placeholder="Search cards…" oninput="setSearch(this.value)"></div>
     <button class="header-btn" onclick="syncSnapshot()" id="syncBtn" style="background:var(--accent); border-color:var(--accent);">📸 Snapshot</button>
   </div>
 </div>
 
-<div class="board" id="board"></div>
+<div class="app-shell">
+  <aside class="sidebar" id="sidebar">
+    <h3>Week</h3>
+    <div class="cal-nav">
+      <button onclick="calShift(-1)">‹</button>
+      <span class="cal-title" id="calTitle"></span>
+      <button onclick="calShift(1)">›</button>
+    </div>
+    <div class="cal-grid" id="calGrid"></div>
+    <h3>Sprints</h3>
+    <div class="sprint-list" id="sprintList"></div>
+  </aside>
+  <div class="board-wrap">
+    <div id="sprintBanner"></div>
+    <div class="board scrum" id="board"></div>
+  </div>
+</div>
 
 <!-- Card modal -->
 <div class="modal-overlay" id="cardModal" onclick="closeModal(event)">
@@ -807,6 +919,11 @@ const LABELS = [
 const LIST_COLORS = ['#222234','#3a2a2a','#3a3a2a','#3a3a1a','#1a3a2a','#1a2a3a','#2a2a3a','#3a2a3a','#3a1a2a'];
 
 let dragData = null;
+// Scrum view state
+let uiWeek = null;          // selected ISO week key, e.g. 2026-W49; null = all
+let uiCalMonth = null;      // {y, m} shown in the calendar
+let uiSprints = [];         // cached sprint metadata from /api/sprints
+let uiSearch = '';
 let currentCardId = null;
 let currentListId = null;
 let _agents = []; // cached list of configurable agents from /api/agents
@@ -855,6 +972,7 @@ function autoSyncToServer() {
               }),
               due: c.due || '', priority: c.priority || '',
               checklists: c.checklists || [], comments: c.comments || [],
+              sprint: c.sprint || null, status: c.status || '', points: c.points ?? null, sprint_tier: c.sprint_tier || null,
               assignee: c.assignee || '',
               instruction: c.instruction || '', notified: !!c.notified,
               attachments: 0, cover_url: null, url: null
@@ -887,6 +1005,7 @@ function autoSyncToServer() {
           priority: c.priority || '',
           checklists: c.checklists || [],
           comments: c.comments || [],
+          sprint: c.sprint || null, status: c.status || '', points: c.points ?? null, sprint_tier: c.sprint_tier || null,
           assignee: c.assignee || '',
           instruction: c.instruction || '', notified: !!c.notified,
           attachments: 0,
@@ -1261,6 +1380,7 @@ function applyRemoteUpdate(data) {
           if (rc.assignee !== undefined) existing.assignee = rc.assignee;
           if (rc.instruction !== undefined) existing.instruction = rc.instruction;
           if (rc.notified !== undefined) existing.notified = rc.notified;
+          for (const k of ['sprint','status','points','sprint_tier']) if (rc[k] !== undefined) existing[k] = rc[k];
         }
       });
     } else {
@@ -1281,7 +1401,11 @@ function applyRemoteUpdate(data) {
           labels: (rc.labels || []).map(l => l.color),
           due: existing ? existing.due : '',
           priority: existing ? existing.priority : '',
-          checklists: existing ? existing.checklists : []
+          checklists: existing ? existing.checklists : [],
+          sprint: rc.sprint ?? (existing ? existing.sprint : null),
+          status: rc.status ?? (existing ? existing.status : ''),
+          points: rc.points ?? (existing ? existing.points : null),
+          sprint_tier: rc.sprint_tier ?? (existing ? existing.sprint_tier : null)
         };
       });
       localList.cards = [...remoteCards, ...localOnlyCards];
@@ -1557,10 +1681,21 @@ function render() {
   }
 
   boardEl.innerHTML = '';
+  renderSprintBanner(board);
 
   board.lists.forEach((list, listIdx) => {
+    // week filter + search
+    const visibleCards = list.cards.filter(c => {
+      if (uiWeek && c.sprint !== uiWeek) return false;   // week filter: only cards of the selected sprint
+      if (uiSearch) {
+        const hay = (c.title + ' ' + (c.desc || '') + ' ' + (c.comments || []).map(x => x.text || '').join(' ')).toLowerCase();
+        if (!hay.includes(uiSearch.toLowerCase())) return false;
+      }
+      return true;
+    });
+    if (uiWeek && visibleCards.length === 0 && list.cards.length > 0 && !uiSearch) return; // hide empty columns under a week filter
     const listEl = document.createElement('div');
-    listEl.className = 'list';
+    listEl.className = 'list ' + scrumClass(list.title);
     listEl.dataset.listId = list.id;
     listEl.draggable = false;
     listEl.style.background = list.color || '#222234';
@@ -1569,6 +1704,7 @@ function render() {
     const header = document.createElement('div');
     header.className = 'list-header';
     header.innerHTML = `
+      <span class="list-count">${visibleCards.length}</span>
       <div class="list-title" contenteditable="true" onblur="renameList('${list.id}', this.textContent)" onclick="this.focus()">${escapeHtml(list.title)}</div>
       <button class="list-menu-btn" onclick="showListMenu(event, '${list.id}')">⋯</button>
     `;
@@ -1579,9 +1715,10 @@ function render() {
     cardsEl.className = 'list-cards';
     cardsEl.dataset.listId = list.id;
 
-    list.cards.forEach(card => {
+    visibleCards.forEach(card => {
+
       const cardEl = document.createElement('div');
-      cardEl.className = 'card';
+      cardEl.className = 'card' + (card.status === 'proposed' ? ' proposed' : '');
       cardEl.draggable = true;
       cardEl.dataset.cardId = card.id;
       cardEl.dataset.listId = list.id;
@@ -1638,7 +1775,10 @@ function render() {
 
       cardEl.innerHTML = `
         ${labelsHtml}
-        <div class="card-title">${escapeHtml(card.title)}</div>
+        <div class="card-title">${escapeHtml(card.title)}
+          ${card.points != null ? `<span class="pts" title="story points">${card.points} pts</span>` : ''}
+          ${!uiWeek && card.sprint ? `<span class="wk-tag">${card.sprint}</span>` : ''}
+        </div>
         ${descIndicator}
         ${badgesHtml}
         <button class="card-delete" onclick="event.stopPropagation(); deleteCard('${list.id}','${card.id}')">✕</button>
@@ -1845,6 +1985,95 @@ function render() {
   addListDiv.appendChild(addListBtn);
   addListDiv.appendChild(form);
   boardEl.appendChild(addListDiv);
+}
+
+// ===== Scrum helpers =====
+function scrumClass(title) {
+  const t = title.toLowerCase();
+  if (t.includes('tier 1')) return 'list-tier1';
+  if (t.includes('other')) return 'list-other';
+  if (t.includes('done')) return 'list-done';
+  if (t.includes('hold')) return 'list-hold';
+  if (t.includes('proposed')) return 'list-proposed';
+  return '';
+}
+function setSearch(v) { uiSearch = v.trim(); render(); }
+function isoWeek(d) { const r = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate())); const day = r.getUTCDay() || 7; r.setUTCDate(r.getUTCDate() + 4 - day); const y = r.getUTCFullYear(); const w = Math.ceil(((r - Date.UTC(y,0,1)) / 864e5 + 1) / 7); return y + '-W' + String(w).padStart(2, '0'); }
+function calShift(n) {
+  const base = uiCalMonth || { y: new Date().getFullYear(), m: new Date().getMonth() };
+  let m = base.m + n, y = base.y; if (m < 0) { m = 11; y--; } if (m > 11) { m = 0; y++; }
+  uiCalMonth = { y, m }; renderCalendar();
+}
+function selectWeek(w) { uiWeek = (uiWeek === w) ? null : w; render(); renderCalendar(); renderSprintList(); }
+
+function renderCalendar() {
+  const now = new Date();
+  if (!uiCalMonth) uiCalMonth = { y: now.getFullYear(), m: now.getMonth() };
+  const { y, m } = uiCalMonth;
+  document.getElementById('calTitle').textContent = y + '-' + String(m + 1).padStart(2, '0');
+  const grid = document.getElementById('calGrid');
+  grid.innerHTML = ['M','T','W','T','F','S','S'].map(d => `<span class="cal-dow">${d}</span>`).join('');
+  const first = new Date(y, m, 1);
+  const start = new Date(y, m, 1 - ((first.getDay() + 6) % 7));
+  const sprintWeeks = new Set(uiSprints.map(s => s.week));
+  for (let i = 0; i < 42; i++) {
+    const d = new Date(start.getFullYear(), start.getMonth(), start.getDate() + i);
+    const wk = isoWeek(d);
+    const el = document.createElement('div');
+    el.className = 'cal-day';
+    if (d.getMonth() !== m) el.classList.add('other');
+    if (d.toDateString() === now.toDateString()) el.classList.add('today');
+    if (uiWeek === wk) el.classList.add('selected');
+    if (sprintWeeks.has(wk)) el.classList.add('has-sprint');
+    el.textContent = d.getDate();
+    el.title = wk;
+    el.onclick = () => selectWeek(wk);
+    grid.appendChild(el);
+  }
+}
+
+function renderSprintList() {
+  const el = document.getElementById('sprintList');
+  const items = [...uiSprints].sort((a, b) => b.week.localeCompare(a.week));
+  el.innerHTML = items.length ? items.map(s => `
+    <div class="sprint-item ${uiWeek === s.week ? 'selected' : ''}" onclick="selectWeek('${s.week}')">
+      <span class="st st-${s.status || 'draft'}">${s.status || 'draft'}</span>
+      <span class="wk">${s.week} · ${s.range ? s.range[0].slice(5) + '→' + s.range[1].slice(5) : ''}</span><br>
+      ${escapeHtml(s.tier_label || s.title || '')}
+    </div>`).join('') : '<div class="empty-col">No sprints pushed yet</div>';
+}
+
+function renderSprintBanner(board) {
+  const el = document.getElementById('sprintBanner');
+  const sp = uiWeek ? uiSprints.find(s => s.week === uiWeek) : null;
+  if (!sp) { el.innerHTML = ''; return; }
+  const myCards = board.lists.flatMap(l => l.cards).filter(c => c.sprint === sp.week);
+  const proposed = myCards.filter(c => c.status === 'proposed').length;
+  const done = myCards.filter(c => board.lists.find(l => l.cards.includes(c))?.title.toLowerCase().includes('done')).length;
+  el.innerHTML = `
+    <div class="sprint-banner">
+      <h2>${escapeHtml(sp.tier_label || sp.title || sp.week)} <span class="wk-tag">${sp.week} · ${sp.range[0]} → ${sp.range[1]}</span></h2>
+      <p>${escapeHtml(sp.goal || '')}</p>
+      <p style="margin-top:6px">Cards: ${myCards.length} · Done: ${done} · Proposed: ${proposed} · Status: <b>${sp.status}</b></p>
+      ${sp.status === 'draft' ? `<button class="btn btn-primary" onclick="approveSprint('${sp.week}')">✅ Approve sprint — move proposed cards into sprint columns</button>` : ''}
+    </div>`;
+}
+
+async function approveSprint(week) {
+  if (!confirm('Approve ' + week + '? Proposed cards move into the sprint columns and can then be dragged to Done / On Hold.')) return;
+  const r = await fetch('/api/sprints/adopt', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ week }) });
+  const j = await r.json();
+  if (j.status !== 'ok') alert('Approve failed: ' + (j.message || r.status));
+  await loadSprints();
+  // reflect server-side moves locally by title match on next poll; force an immediate pull
+  if (typeof initialPull === 'function') initialPull();
+  render();
+}
+
+async function loadSprints() {
+  try { const r = await fetch('/api/sprints'); uiSprints = (await r.json()).sprints || []; }
+  catch (e) { uiSprints = []; }
+  renderCalendar(); renderSprintList();
 }
 
 function hideAddListForm() {
@@ -2568,7 +2797,7 @@ document.addEventListener('keydown', (e) => {
 
 // ===== Init =====
 load();
-render();
+loadSprints().then(render);
 loadAgents();
 initialPull();
 startPolling();

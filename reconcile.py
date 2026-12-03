@@ -73,6 +73,11 @@ def render_task_md(card, list_name):
         'list': list_name,
         'updated_at': card.get('updated_at', '') or datetime.now().isoformat(),
     }
+    # Sprint layer fields (forward-compat): only emitted when present so old
+    # task files stay unchanged.
+    for _k in ('sprint', 'status', 'points', 'sprint_tier'):
+        if card.get(_k) not in (None, ''):
+            fm[_k] = card[_k]
     lines = ['---']
     for k, v in fm.items():
         if isinstance(v, list):
@@ -202,6 +207,11 @@ def parse_task_md(content):
         'author': str(fm.get('author', '')),
         'notified': bool(fm.get('notified', False)),
         'updated_at': str(fm.get('updated_at', '')),
+        # Sprint layer fields
+        'sprint': str(fm['sprint']) if fm.get('sprint') else None,
+        'status': str(fm['status']) if fm.get('status') else '',
+        'points': fm.get('points'),
+        'sprint_tier': fm.get('sprint_tier'),
         'attachments': 0,
         'cover_url': None,
         'url': None,

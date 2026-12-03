@@ -245,6 +245,24 @@ class MyTrelloHandler(BaseHTTPRequestHandler):
                 _send_json(self, 500, {'status': 'error', 'message': 'Snapshot failed'})
                 print(f"   ⚠️  Snapshot error: {e}")
 
+        elif parsed.path == '/api/sprints/adopt':
+            data, err = _read_body(self)
+            if err:
+                _send_json(self, 400, {'status': 'error', 'message': err})
+                return
+            week = (data or {}).get('week')
+            if not week:
+                _send_json(self, 400, {'status': 'error', 'message': 'week required'})
+                return
+            try:
+                import sprint_sync as _sp
+                rc = _sp.cmd_adopt(week, (data or {}).get('tier'))
+            except Exception as e:
+                _send_json(self, 500, {'status': 'error', 'message': str(e)})
+                return
+            _send_json(self, 200 if rc == 0 else 404,
+                       {'status': 'ok' if rc == 0 else 'error', 'week': week})
+
         elif parsed.path == '/api/push':
             data, err = _read_body(self)
             if err:
@@ -399,6 +417,11 @@ class MyTrelloHandler(BaseHTTPRequestHandler):
                 _send_text(self, 200, "No snapshots yet.")
                 return
             _send_text(self, 200, board_to_text(snap['board']))
+
+        elif parsed.path == '/api/sprints':
+            # Sprint metadata (one JSON per ISO week) for the sidebar calendar.
+            import sprint_sync as _sp
+            _send_json(self, 200, {'sprints': list(_sp.load_sprints().values())})
 
         elif parsed.path == '/api/config':
             # Tell the browser whether a token is in use (does not leak the token).

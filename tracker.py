@@ -3,7 +3,7 @@
 Trello Progress Tracker
 - Parse saved Trello HTML → clean JSON snapshot
 - Compare snapshots → diff report (moved, added, completed, removed)
-- Store snapshots in <repo>/MyTrello/snapshots/
+- Store snapshots in <repo>/snapshots/
 - Generate progress summary for LLM consumption
 
 Usage:

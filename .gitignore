@@ -12,3 +12,11 @@ __pycache__/
 # OS
 .DS_Store
 Thumbs.db
+# Personal data — never commit (board content, weekly plans, agent task files)
+tasks/
+sprints/
+config/
+agents.json
+*.bak
+*.pre-scrum.bak
+*.migrated
