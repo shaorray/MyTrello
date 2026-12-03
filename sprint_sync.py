@@ -11,6 +11,9 @@ Card fields added on the board (normalize_board passes unknown fields through):
     status      : "proposed" | "approved"
     points      : number or None
     sprint_tier : 1 (Tier-1 sprint) | 2 (other sprint)
+    owner     : "user" | "assistant"   (who does the task)
+    goal      : what "done" looks like (one paragraph)
+    method    : how to do it (one paragraph)
 
 Workflow:
     push   <sprint.md>   parse the plan, create proposed cards in "Proposed"
@@ -43,6 +46,29 @@ _PLAN_DIRS = [
 ]
 PROPOSED_LIST = 'Proposed'
 LANE_KEYWORDS = ('承诺', '技术债', '顺延')
+
+# Task ownership. Rule (user-approved 2026-12-03): tool maintenance and tech debt
+# go to the assistant, everything else to the user, unless the plan says otherwise.
+# ASSISTANT_TASK_IDS lists explicit per-week exceptions: tasks done by the
+# assistant although their lane is not tech debt.
+ASSISTANT_TASK_IDS = {
+    '2026-W49': ('S9', 'S11'),   # proofreading / writing with an owner-review step
+}
+# Needs the human present (credentials, secrets): always the user's task.
+USER_OWNED_KEYWORDS = ('凭据', '密钥', '轮换', '在场')
+
+
+def default_owner(task: dict, week: str) -> str:
+    """Decide who does a task: 'assistant' or 'user'."""
+    text = f"{task.get('title', '')} {task.get('owner', '')} {task.get('desc', '')}"
+    if any(k in text for k in USER_OWNED_KEYWORDS):
+        return 'user'
+    if task.get('id') in ASSISTANT_TASK_IDS.get(week, ()):
+        return 'assistant'
+    if '技术债' in (task.get('lane') or ''):
+        return 'assistant'
+    return 'user'
+
 
 
 # ---------- ISO week helpers ----------
@@ -120,6 +146,29 @@ def plans_dir() -> str:
     return ''
 
 
+def _task_details(lines, task_id):
+    """Find "Goal:" / "Method:" lines that follow a backlog row.
+
+    Weekly plans may attach details to a task as lines like
+        - S9 Goal: ... / - S9 Method: ...
+    or as "**S9 — Goal**: ..." / "**S9 — Method**: ...". Returns (goal, method).
+    Both are '' when the plan does not provide them.
+    """
+    goal = method = ''
+    pat = re.compile(r'^\s*(?:[-*]\s*)?(?:\*\*)?' + re.escape(task_id)
+                     + r'(?:\s*[—\-–:]\s*|\s+)(Goal|Method|目标|做法)\**\s*[:：]\s*(.+)$', re.I)
+    for ln in lines:
+        m = pat.match(ln)
+        if not m:
+            continue
+        kind, text = m.group(1).lower(), m.group(2).strip()
+        if kind in ('goal', '目标'):
+            goal = goal or text
+        elif kind in ('method', '做法'):
+            method = method or text
+    return goal, method
+
+
 def parse_sprint_md(path: str) -> dict:
     """Parse a Sprint 2 style markdown.
 
@@ -166,9 +215,11 @@ def parse_sprint_md(path: str) -> dict:
             pts = float(pm.group(1)) if '.' in pm.group(1) else int(pm.group(1))
         owner = _clean(cells[4]) if len(cells) > 4 else ''
         deps = _clean(cells[5]) if len(cells) > 5 else ''
+        goal, method = _task_details(lines, task_id)
         out['tasks'].append({
             'id': task_id, 'title': title or task_id, 'pts': pts, 'lane': lane,
             'owner': owner, 'deps': deps, 'desc': '', 'card_id': None,
+            'goal': goal, 'method': method,
         })
     return out
 
@@ -192,6 +243,49 @@ def _ensure_list(board, name):
         board['lists'].append({'name': name, 'cards': []})
         lst = board['lists'][-1]
     return lst
+
+
+def _load_details(week):
+    """Per-task goal/method overrides for one sprint week ({} if none)."""
+    path = os.path.join(SPRINTS_DIR, week + '.details.json')
+    if not os.path.isfile(path):
+        return {}
+    try:
+        with open(path, encoding='utf-8') as f:
+            return json.load(f)
+    except (json.JSONDecodeError, OSError):
+        return {}
+
+
+def _find_task_card(board, week, task_id):
+    """Find the card of one sprint task. Matches on the stored task id first,
+    then falls back to a title that starts with the id ("S9 ..."), so cards
+    created before the task_id field existed are still recognised."""
+    for _, c in _all_cards(board):
+        if c.get('sprint') == week and c.get('task_id') == task_id:
+            return c
+    for _, c in _all_cards(board):
+        if c.get('sprint') == week and c['title'].strip().upper().startswith(task_id.upper() + ' '):
+            return c
+    return None
+
+
+def _refresh_existing(card, week, detail, owner):
+    """Fill task id / goal / method / owner on an existing card. Never
+    overwrites text that is already there, so UI edits are kept."""
+    changed = False
+    for k, v in (('task_id', detail.get('id')), ('goal', detail.get('goal')),
+                 ('method', detail.get('method')), ('task_owner', owner)):
+        if v and not card.get(k):
+            card[k] = v
+            changed = True
+    if card.get('sprint') != week:
+        card['sprint'] = week
+        changed = True
+    if not card.get('status'):
+        card['status'] = 'proposed'
+        changed = True
+    return changed
 
 
 def _save(board, message):
@@ -235,15 +329,23 @@ def cmd_push(path, week=None, tier=1):
         print('❌ no board data')
         return 1
     proposed = _ensure_list(board, PROPOSED_LIST)
-    existing_titles = {c['title'].strip().lower() for _, c in _all_cards(board)}
+    # Goal / method: sprints/<week>.details.json holds {"S9": {"goal": .., "method": ..}}
+    # for tasks whose plan row carries no details. Local file, never committed.
+    details = _load_details(week)
+
     created, skipped = [], []
     for t in parsed['tasks']:
         full = t['title'].strip()  # title already starts with its id (e.g. "S9 ...")
-        if full.lower() in existing_titles:
+        existing_card = _find_task_card(board, week, t['id'])
+        if existing_card:
             skipped.append(full)
+            _refresh_existing(existing_card, week, {'id': t['id'], **details.get(t['id'], {})},
+                          default_owner(t, week))
+            t['card_id'] = existing_card['id']
             continue
         card = {
             'id': 'card_sp_' + datetime.now().strftime('%H%M%S') + '_' + t['id'].lower(),
+            'task_id': t['id'],
             'title': full,
             'desc': '\n'.join(p for p in (
                 f"lane: {t['lane']}" if t['lane'] else '',
@@ -254,6 +356,9 @@ def cmd_push(path, week=None, tier=1):
             'attachments': 0, 'cover_url': None, 'url': None, 'author': 'weekly-plan',
             'sprint': week, 'status': 'proposed', 'points': t['pts'],
             'sprint_tier': 1 if tier == 1 else 2,
+            'task_owner': default_owner(t, week),
+            'goal': t.get('goal') or details.get(t['id'], {}).get('goal', ''),
+            'method': t.get('method') or details.get(t['id'], {}).get('method', ''),
         }
         proposed['cards'].append(card)
         t['card_id'] = card['id']

@@ -694,6 +694,11 @@ body {
 }
 .card .wk-tag { font-size: 10px; color: var(--text-light); margin-left: 6px; }
 .card.proposed { border-left: 3px solid #ffd966; }
+.card.own-assistant { border-left: 3px solid #2ecc71; }   /* green: assistant's task */
+.card.own-user { border-left: 3px solid #e74c3c; }         /* red: user's task */
+.card .own-tag { font-size: 10px; padding: 1px 6px; border-radius: 8px; margin-left: 6px; }
+.card.own-assistant .own-tag { background: rgba(46,204,113,0.25); color: #7be3a0; }
+.card.own-user .own-tag { background: rgba(231,76,60,0.25); color: #ff9d94; }
 
 .sprint-banner {
   margin: 12px 20px 0; padding: 12px 16px; border-radius: var(--radius);
@@ -951,6 +956,7 @@ function autoSyncToServer() {
     const board = getCurrentBoard();
     if (!board) return;
     const boardData = {
+      client_version: TRELLO_VERSION,
       board_name: board.name,
       list_aliases: board.listAliases || {},
       total_lists: board.lists.length,
@@ -972,7 +978,7 @@ function autoSyncToServer() {
               }),
               due: c.due || '', priority: c.priority || '',
               checklists: c.checklists || [], comments: c.comments || [],
-              sprint: c.sprint || null, status: c.status || '', points: c.points ?? null, sprint_tier: c.sprint_tier || null,
+              sprint: c.sprint || null, status: c.status || '', points: c.points ?? null, sprint_tier: c.sprint_tier || null, task_owner: c.task_owner || '', task_id: c.task_id || null, goal: c.goal || '', method: c.method || '',
               assignee: c.assignee || '',
               instruction: c.instruction || '', notified: !!c.notified,
               attachments: 0, cover_url: null, url: null
@@ -1005,7 +1011,7 @@ function autoSyncToServer() {
           priority: c.priority || '',
           checklists: c.checklists || [],
           comments: c.comments || [],
-          sprint: c.sprint || null, status: c.status || '', points: c.points ?? null, sprint_tier: c.sprint_tier || null,
+          sprint: c.sprint || null, status: c.status || '', points: c.points ?? null, sprint_tier: c.sprint_tier || null, task_owner: c.task_owner || '', task_id: c.task_id || null, goal: c.goal || '', method: c.method || '',
           assignee: c.assignee || '',
           instruction: c.instruction || '', notified: !!c.notified,
           attachments: 0,
@@ -1022,7 +1028,7 @@ function autoSyncToServer() {
   }, 1500); // 1.5s debounce so rapid edits don't spam the server
 }
 
-const TRELLO_VERSION = 'agile-trello-v3';
+const TRELLO_VERSION = 'agile-trello-v5';
 
 function load() {
   const data = localStorage.getItem('myTrello');
@@ -1031,6 +1037,55 @@ function load() {
     state = JSON.parse(data);
     if (!state.archived) state.archived = [];
   } else {
+    seedFromServer();
+    return;
+  }
+}
+
+// Stale/missing local state: take the canonical board from the server
+// instead of the demo template. Falls back to the template if offline.
+async function seedFromServer() {
+  try {
+    const r = await fetch('/api/board');
+    const j = await r.json();
+    if (j && j.board && j.board.lists && j.board.lists.length) {
+      const id = 'board_' + Date.now();
+      state.boards = {};
+      state.boards[id] = serverToLocalBoard(j.board, id);
+      state.currentBoardId = id;
+      state.archived = [];
+      save();
+      localStorage.setItem('myTrello_version', TRELLO_VERSION);
+      render();
+      return;
+    }
+  } catch (e) { /* offline or bad response -> fall back to demo template */ }
+  seedTemplate();
+}
+
+function serverToLocalBoard(sb, id) {
+  const mapCard = c => ({
+    id: c.id, title: c.title, desc: c.desc || '',
+    labels: (c.labels || []).map(x => x.color || x.id || x),
+    due: c.due || '', priority: c.priority || '',
+    checklists: c.checklists || [], comments: c.comments || [],
+    assignee: c.assignee || '', instruction: c.instruction || '',
+    notified: !!c.notified,
+    sprint: c.sprint || null, status: c.status || '', points: c.points ?? null,
+    sprint_tier: c.sprint_tier || null, task_owner: c.task_owner || '', task_id: c.task_id || null, goal: c.goal || '', method: c.method || '', task_id: c.task_id || null,
+    task_owner: c.task_owner || '', goal: c.goal || '', method: c.method || ''
+  });
+  return {
+    id,
+    name: (sb.board_name || 'My Trello board'),
+    lists: (sb.lists || []).map((l, i) => ({
+      id: 'list_' + i, title: l.name, color: '#222234',
+      cards: (l.cards || []).map(mapCard)
+    }))
+  };
+}
+
+function seedTemplate() {
     // Seed with exact Trello Agile Board Template (https://trello.com/b/DnZvFigA)
     const id = 'board_' + Date.now();
     const t = Date.now();
@@ -1100,7 +1155,7 @@ function load() {
     state.currentBoardId = id;
     save();
     localStorage.setItem('myTrello_version', TRELLO_VERSION);
-  }
+    render();
 }
 
 // ===== Utils =====
@@ -1190,6 +1245,7 @@ function syncSnapshot() {
 
   // Build clean board data for tracker
   const boardData = {
+    client_version: TRELLO_VERSION,
     board_name: board.name,
     list_aliases: board.listAliases || {},
     total_lists: board.lists.length,
@@ -1210,7 +1266,9 @@ function syncSnapshot() {
             due: c.due || '', priority: c.priority || '',
             checklists: c.checklists || [], comments: c.comments || [],
             assignee: c.assignee || '',
-            instruction: c.instruction || '', notified: !!c.notified,
+            instruction: c.instruction || '',
+            task_owner: c.task_owner || '', task_id: c.task_id || null,
+            goal: c.goal || '', method: c.method || '', notified: !!c.notified,
             attachments: 0, cover_url: null, url: null
           }))
         }))
@@ -1242,7 +1300,9 @@ function syncSnapshot() {
         checklists: c.checklists || [],
         comments: c.comments || [],
         assignee: c.assignee || '',
-        instruction: c.instruction || '', notified: !!c.notified,
+        instruction: c.instruction || '',
+        task_owner: c.task_owner || '', task_id: c.task_id || null,
+        goal: c.goal || '', method: c.method || '', notified: !!c.notified,
         attachments: 0,
         cover_url: null,
         url: null
@@ -1380,7 +1440,7 @@ function applyRemoteUpdate(data) {
           if (rc.assignee !== undefined) existing.assignee = rc.assignee;
           if (rc.instruction !== undefined) existing.instruction = rc.instruction;
           if (rc.notified !== undefined) existing.notified = rc.notified;
-          for (const k of ['sprint','status','points','sprint_tier']) if (rc[k] !== undefined) existing[k] = rc[k];
+          for (const k of ['sprint','status','points','sprint_tier','task_owner','task_id','goal','method']) if (rc[k] !== undefined) existing[k] = rc[k];
         }
       });
     } else {
@@ -1405,7 +1465,11 @@ function applyRemoteUpdate(data) {
           sprint: rc.sprint ?? (existing ? existing.sprint : null),
           status: rc.status ?? (existing ? existing.status : ''),
           points: rc.points ?? (existing ? existing.points : null),
-          sprint_tier: rc.sprint_tier ?? (existing ? existing.sprint_tier : null)
+          sprint_tier: rc.sprint_tier ?? (existing ? existing.sprint_tier : null),
+          owner: rc.task_owner ?? (existing ? existing.task_owner : ''),
+          task_id: rc.task_id ?? (existing ? existing.task_id : null),
+          goal: rc.goal ?? (existing ? existing.goal : ''),
+          method: rc.method ?? (existing ? existing.method : '')
         };
       });
       localList.cards = [...remoteCards, ...localOnlyCards];
@@ -1718,7 +1782,8 @@ function render() {
     visibleCards.forEach(card => {
 
       const cardEl = document.createElement('div');
-      cardEl.className = 'card' + (card.status === 'proposed' ? ' proposed' : '');
+      cardEl.className = 'card' + (card.status === 'proposed' ? ' proposed' : '')
+        + (card.task_owner === 'assistant' ? ' own-assistant' : card.task_owner === 'user' ? ' own-user' : '');
       cardEl.draggable = true;
       cardEl.dataset.cardId = card.id;
       cardEl.dataset.listId = list.id;
@@ -1778,6 +1843,7 @@ function render() {
         <div class="card-title">${escapeHtml(card.title)}
           ${card.points != null ? `<span class="pts" title="story points">${card.points} pts</span>` : ''}
           ${!uiWeek && card.sprint ? `<span class="wk-tag">${card.sprint}</span>` : ''}
+          ${card.task_owner ? `<span class="own-tag" title="task owner">${card.task_owner === 'assistant' ? '🤖' : '👤'}</span>` : ''}
         </div>
         ${descIndicator}
         ${badgesHtml}

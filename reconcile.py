@@ -75,7 +75,8 @@ def render_task_md(card, list_name):
     }
     # Sprint layer fields (forward-compat): only emitted when present so old
     # task files stay unchanged.
-    for _k in ('sprint', 'status', 'points', 'sprint_tier'):
+    for _k in ('sprint', 'status', 'points', 'sprint_tier',
+               'task_id', 'task_owner', 'goal', 'method'):
         if card.get(_k) not in (None, ''):
             fm[_k] = card[_k]
     lines = ['---']
@@ -212,6 +213,10 @@ def parse_task_md(content):
         'status': str(fm['status']) if fm.get('status') else '',
         'points': fm.get('points'),
         'sprint_tier': fm.get('sprint_tier'),
+        'task_id': str(fm['task_id']) if fm.get('task_id') else None,
+        'task_owner': str(fm['task_owner']) if fm.get('task_owner') else '',
+        'goal': str(fm['goal']) if fm.get('goal') else '',
+        'method': str(fm['method']) if fm.get('method') else '',
         'attachments': 0,
         'cover_url': None,
         'url': None,

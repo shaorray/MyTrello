@@ -32,6 +32,7 @@ from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from urllib.parse import urlparse
 
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
+EXPECTED_CLIENT_VERSION = 'agile-trello-v5'  # must match TRELLO_VERSION in index.html
 SNAPSHOT_DIR = os.path.join(SCRIPT_DIR, 'snapshots')
 os.makedirs(SNAPSHOT_DIR, exist_ok=True)
 
@@ -201,6 +202,20 @@ class MyTrelloHandler(BaseHTTPRequestHandler):
             data, err = _read_body(self)
             if err:
                 _send_json(self, 400, {'status': 'error', 'message': err})
+                return
+            # Stale-client guard: pushes must come from the current client version
+            # (old tabs run old JS and clobber server state with stale boards).
+            if data.get('client_version') != EXPECTED_CLIENT_VERSION:
+                _send_json(self, 409, {'status': 'error', 'message': 'stale client — reload the page'})
+                print("\n🛑 Rejected stale-client snapshot push (no/wrong client_version)")
+                return
+            # Duplicate-id guard: a board with duplicate card ids is a stale
+            # merged state; saving it would resurrect deleted cards.
+            _ids = [c.get('id') for lst in (data.get('lists') or [])
+                    for c in (lst.get('cards') or []) if c.get('id')]
+            if len(_ids) != len(set(_ids)):
+                _send_json(self, 409, {'status': 'error', 'message': 'duplicate card ids — reload the page'})
+                print(f"\n🛑 Rejected snapshot push with duplicate ids ({len(_ids) - len(set(_ids))} dupes)")
                 return
             try:
                 # Dedup check: if the incoming board has duplicate card titles,
@@ -417,6 +432,12 @@ class MyTrelloHandler(BaseHTTPRequestHandler):
                 _send_text(self, 200, "No snapshots yet.")
                 return
             _send_text(self, 200, board_to_text(snap['board']))
+
+        elif parsed.path == '/api/board':
+            # The canonical board, for a fresh client to seed from (used by the
+            # version-bump reload path in index.html).
+            snap = get_latest_snapshot()
+            _send_json(self, 200, {'board': normalize_board(snap['board']) if snap else None})
 
         elif parsed.path == '/api/sprints':
             # Sprint metadata (one JSON per ISO week) for the sidebar calendar.
