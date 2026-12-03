@@ -32,7 +32,7 @@ from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from urllib.parse import urlparse
 
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
-EXPECTED_CLIENT_VERSION = 'agile-trello-v5'  # must match TRELLO_VERSION in index.html
+EXPECTED_CLIENT_VERSION = 'agile-trello-v6'  # must match TRELLO_VERSION in index.html
 SNAPSHOT_DIR = os.path.join(SCRIPT_DIR, 'snapshots')
 os.makedirs(SNAPSHOT_DIR, exist_ok=True)
 

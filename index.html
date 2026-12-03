@@ -1028,7 +1028,7 @@ function autoSyncToServer() {
   }, 1500); // 1.5s debounce so rapid edits don't spam the server
 }
 
-const TRELLO_VERSION = 'agile-trello-v5';
+const TRELLO_VERSION = 'agile-trello-v6';
 
 function load() {
   const data = localStorage.getItem('myTrello');
@@ -1445,10 +1445,20 @@ function applyRemoteUpdate(data) {
       });
     } else {
       // Full board push: replace cards but preserve local-only fields
+      // Cross-list dedup: a card that exists ANYWHERE in the remote board is
+      // not local-only — it may have been MOVED to another column. Without this
+      // check the stale copy stays in the old column and a move looks like a copy.
+      const allRemoteIds = new Set();
+      const allRemoteTitles = new Set();
+      remoteLists.forEach(rl => (rl.cards || []).forEach(rc => {
+        if (rc.id) allRemoteIds.add(rc.id);
+        if (rc.title) allRemoteTitles.add(rc.title.toLowerCase());
+      }));
       const remoteCardIds = new Set(remoteList.cards.map(rc => rc.id || rc.title));
       const remoteCardTitles = new Set(remoteList.cards.map(rc => rc.title.toLowerCase()));
       const localOnlyCards = localList.cards.filter(lc =>
-        !remoteCardIds.has(lc.id) && !remoteCardTitles.has(lc.title.toLowerCase())
+        !remoteCardIds.has(lc.id) && !remoteCardTitles.has(lc.title.toLowerCase()) &&
+        !allRemoteIds.has(lc.id) && !allRemoteTitles.has(lc.title.toLowerCase())
       );
       const remoteCards = remoteList.cards.map(rc => {
         const existing = localList.cards.find(lc =>
@@ -1466,10 +1476,14 @@ function applyRemoteUpdate(data) {
           status: rc.status ?? (existing ? existing.status : ''),
           points: rc.points ?? (existing ? existing.points : null),
           sprint_tier: rc.sprint_tier ?? (existing ? existing.sprint_tier : null),
-          owner: rc.task_owner ?? (existing ? existing.task_owner : ''),
+          task_owner: rc.task_owner ?? (existing ? existing.task_owner : ''),
           task_id: rc.task_id ?? (existing ? existing.task_id : null),
           goal: rc.goal ?? (existing ? existing.goal : ''),
-          method: rc.method ?? (existing ? existing.method : '')
+          method: rc.method ?? (existing ? existing.method : ''),
+          comments: rc.comments ?? (existing ? (existing.comments || []) : []),
+          assignee: rc.assignee ?? (existing ? existing.assignee : ''),
+          instruction: rc.instruction ?? (existing ? existing.instruction : ''),
+          notified: rc.notified ?? (existing ? !!existing.notified : false)
         };
       });
       localList.cards = [...remoteCards, ...localOnlyCards];
